@@ -355,7 +355,9 @@ public class ActivityService implements IActivityService {
     }
 
     @Override
-    @Cacheable(value = "fullActivityById", key = "#id.toString() + ':' + #requestingUserId.toString()")
+    // Public share-code lookups pass no requesting user; those skip the cache (the key needs a user).
+    @Cacheable(value = "fullActivityById", key = "#id.toString() + ':' + #requestingUserId.toString()",
+            condition = "#requestingUserId != null")
     public FullFeedActivityDTO getFullActivityById(UUID id, UUID requestingUserId) {
         return getFullActivityByActivity(getActivityById(id), requestingUserId, new HashSet<>());
     }
