@@ -57,6 +57,13 @@ import java.util.stream.Collectors;
  */
 @Service
 public class ActivityService implements IActivityService {
+    /**
+     * How far in the past a start time may be. People often create an activity a few minutes after it started,
+     * so a start time up to an hour ago is fine; only older ones are rejected.
+     */
+    static final java.time.Duration START_TIME_GRACE = java.time.Duration.ofHours(1);
+    static final String START_TIME_TOO_EARLY_MESSAGE = "Activity start time can't be more than an hour in the past";
+
     private final IActivityRepository repository;
     private final IActivityTypeRepository activityTypeRepository;
     private final ILocationRepository locationRepository;
@@ -484,11 +491,11 @@ public class ActivityService implements IActivityService {
                     ? activityTypeRepository.findById(activityDTO.getActivityTypeId()).orElse(null)
                     : null;
 
-            // Validate that start time and end time are not in the past
+            // Validate that the start time is at most an hour ago and the end time isn't in the past
             OffsetDateTime now = OffsetDateTime.now();
             
-            if (activityDTO.getStartTime() != null && activityDTO.getStartTime().isBefore(now)) {
-                throw new IllegalArgumentException("Activity start time cannot be in the past");
+            if (activityDTO.getStartTime() != null && activityDTO.getStartTime().isBefore(now.minus(START_TIME_GRACE))) {
+                throw new IllegalArgumentException(START_TIME_TOO_EARLY_MESSAGE);
             }
             
             if (activityDTO.getEndTime() != null && activityDTO.getEndTime().isBefore(now)) {
@@ -731,10 +738,10 @@ public class ActivityService implements IActivityService {
             if (updates.getStartTime() != null) {
                 try {
                     OffsetDateTime startTime = OffsetDateTime.parse(updates.getStartTime());
-                    // Validate that start time is not in the past
+                    // Validate that the start time is at most an hour ago
                     OffsetDateTime now = OffsetDateTime.now();
-                    if (startTime.isBefore(now)) {
-                        throw new IllegalArgumentException("Activity start time cannot be in the past");
+                    if (startTime.isBefore(now.minus(START_TIME_GRACE))) {
+                        throw new IllegalArgumentException(START_TIME_TOO_EARLY_MESSAGE);
                     }
                     activity.setStartTime(startTime);
                 } catch (IllegalArgumentException e) {
@@ -919,7 +926,8 @@ public class ActivityService implements IActivityService {
             @CacheEvict(value = "userStatsById", key = "#userId")
     })
     public FullFeedActivityDTO toggleParticipation(UUID ActivityId, UUID userId) {
-        ActivityUser ActivityUser = activityUserRepository.findByActivity_IdAndUser_Id(ActivityId, userId).orElseThrow(() -> new BaseNotFoundException(EntityType.ActivityUser));
+        ActivityUser ActivityUser = activityUserRepository.findByActivity_IdAndUser_Id(ActivityId, userId)
+                .orElseGet(() -> newInviteForCreatorsFriend(ActivityId, userId));
 
         if (ActivityUser.getStatus() == ParticipationStatus.participating) {
             ActivityUser.setStatus(ParticipationStatus.invited);
@@ -952,6 +960,29 @@ public class ActivityService implements IActivityService {
         
         activityUserRepository.save(ActivityUser);
         return getFullActivityById(ActivityId, userId);
+    }
+
+    /**
+     * Friends can see the creator's activities on their profile, so a friend who wasn't invited can still join.
+     * Returns an unsaved invite for the caller to flip to participating; anyone else gets the usual not-found error.
+     */
+    private ActivityUser newInviteForCreatorsFriend(UUID activityId, UUID userId) {
+        Activity activity = repository.findById(activityId)
+                .orElseThrow(() -> new BaseNotFoundException(EntityType.Activity, activityId));
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new BaseNotFoundException(EntityType.User, userId));
+        UUID creatorId = activity.getCreator() != null ? activity.getCreator().getId() : null;
+        if (creatorId == null || creatorId.equals(userId) || !userService.isUserFriendOfUser(creatorId, userId)) {
+            throw new BaseNotFoundException(EntityType.ActivityUser);
+        }
+
+        ActivityUser invite = new ActivityUser();
+        invite.setId(new ActivityUsersId(activityId, userId));
+        invite.setActivity(activity);
+        invite.setUser(user);
+        invite.setStatus(ParticipationStatus.invited);
+        logger.info("User " + userId + " is joining activity " + activityId + " as a friend of its creator, without an invite");
+        return invite;
     }
 
     @Override

@@ -334,6 +334,95 @@ public class ActivityServiceTests {
     }
 
     @Test
+    void createActivity_AllowsStartTimeWithinTheLastHour() {
+        UUID creatorId = UUID.randomUUID();
+        LocationDTO locationDTO = new LocationDTO(null, "Test Location", 0.0, 0.0);
+        ActivityDTO creationDTO = new ActivityDTO(
+                null,
+                "Started a bit ago",
+                OffsetDateTime.now().minusMinutes(30),
+                OffsetDateTime.now().plusHours(2),
+                locationDTO,
+                null,
+                "Test note",
+                "icon",
+                null,
+                creatorId,
+                List.of(),
+                List.of(),
+                List.of(),
+                Instant.now(),
+                false,
+                "America/New_York"
+        );
+
+        Location location = new Location(UUID.randomUUID(), "Test Location", 0.0, 0.0);
+        when(locationService.save(any(Location.class))).thenReturn(location);
+        User creator = new User();
+        creator.setId(creatorId);
+        when(userRepository.findById(creatorId)).thenReturn(Optional.of(creator));
+        Activity activity = new Activity();
+        activity.setId(UUID.randomUUID());
+        activity.setCreator(creator);
+        activity.setLocation(location);
+        when(ActivityRepository.save(any(Activity.class))).thenReturn(activity);
+
+        assertDoesNotThrow(() -> ActivityService.createActivity(creationDTO));
+        verify(ActivityRepository, times(1)).save(any(Activity.class));
+    }
+
+    @Test
+    void toggleParticipation_LetsCreatorsFriendJoinWithoutInvite() {
+        UUID activityId = UUID.randomUUID();
+        User creator = new User();
+        creator.setId(UUID.randomUUID());
+        User friend = new User();
+        friend.setId(UUID.randomUUID());
+        Activity activity = createDummyActivity(activityId, "Open to friends",
+                OffsetDateTime.now().plusHours(1), OffsetDateTime.now().plusHours(3));
+        activity.setCreator(creator);
+
+        when(activityUserRepository.findByActivity_IdAndUser_Id(activityId, friend.getId())).thenReturn(Optional.empty());
+        when(ActivityRepository.findById(activityId)).thenReturn(Optional.of(activity));
+        when(userRepository.findById(friend.getId())).thenReturn(Optional.of(friend));
+        when(userService.isUserFriendOfUser(creator.getId(), friend.getId())).thenReturn(true);
+
+        try {
+            ActivityService.toggleParticipation(activityId, friend.getId());
+        } catch (Exception ignored) {
+            // Building the returned DTO needs more mocks; the saved row is what matters here
+        }
+
+        ArgumentCaptor<ActivityUser> saved = ArgumentCaptor.forClass(ActivityUser.class);
+        verify(activityUserRepository).save(saved.capture());
+        assertEquals(ParticipationStatus.participating, saved.getValue().getStatus());
+        assertEquals(friend.getId(), saved.getValue().getUser().getId());
+        assertEquals(activityId, saved.getValue().getActivity().getId());
+    }
+
+    @Test
+    void toggleParticipation_StillRejectsNonFriendsWithoutInvite() {
+        UUID activityId = UUID.randomUUID();
+        User creator = new User();
+        creator.setId(UUID.randomUUID());
+        User stranger = new User();
+        stranger.setId(UUID.randomUUID());
+        Activity activity = createDummyActivity(activityId, "Friends only",
+                OffsetDateTime.now().plusHours(1), OffsetDateTime.now().plusHours(3));
+        activity.setCreator(creator);
+
+        when(activityUserRepository.findByActivity_IdAndUser_Id(activityId, stranger.getId())).thenReturn(Optional.empty());
+        when(ActivityRepository.findById(activityId)).thenReturn(Optional.of(activity));
+        when(userRepository.findById(stranger.getId())).thenReturn(Optional.of(stranger));
+        when(userService.isUserFriendOfUser(creator.getId(), stranger.getId())).thenReturn(false);
+
+        BaseNotFoundException exception = assertThrows(BaseNotFoundException.class,
+                () -> ActivityService.toggleParticipation(activityId, stranger.getId()));
+        assertEquals(EntityType.ActivityUser, exception.entityType);
+        verify(activityUserRepository, never()).save(any(ActivityUser.class));
+    }
+
+    @Test
     void createActivity_Fails_WhenStartTimeIsInThePast() {
         UUID creatorId = UUID.randomUUID();
         LocationDTO locationDTO = new LocationDTO(null, "Test Location", 0.0, 0.0);
@@ -342,7 +431,7 @@ public class ActivityServiceTests {
         ActivityDTO creationDTO = new ActivityDTO(
                 null,
                 "Test Activity",
-                OffsetDateTime.now().minusHours(1), // start time 1 hour ago (in the past)
+                OffsetDateTime.now().minusHours(2), // start time 2 hours ago (past the 1 hour grace)
                 OffsetDateTime.now().plusHours(1), // end time 1 hour from now (valid)
                 locationDTO,
                 null,
@@ -371,7 +460,7 @@ public class ActivityServiceTests {
         
         assertEquals("Failed to create Activity", exception.getMessage());
         assertTrue(exception.getCause() instanceof IllegalArgumentException);
-        assertEquals("Activity start time cannot be in the past", exception.getCause().getMessage());
+        assertEquals("Activity start time can't be more than an hour in the past", exception.getCause().getMessage());
         
         // Verify that the activity was not saved
         verify(ActivityRepository, never()).save(any(Activity.class));
@@ -461,13 +550,13 @@ public class ActivityServiceTests {
         
         // Create partial update with past start time
         ActivityPartialUpdateDTO updates = new ActivityPartialUpdateDTO();
-        updates.setStartTime(OffsetDateTime.now().minusHours(1).toString()); // 1 hour ago
+        updates.setStartTime(OffsetDateTime.now().minusHours(2).toString()); // 2 hours ago
         
         // Expect IllegalArgumentException when trying to update start time to past
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, 
                 () -> ActivityService.partialUpdateActivity(updates, activityId));
         
-        assertEquals("Activity start time cannot be in the past", exception.getMessage());
+        assertEquals("Activity start time can't be more than an hour in the past", exception.getMessage());
         
         // Verify that the activity was not saved
         verify(ActivityRepository, never()).save(any(Activity.class));
