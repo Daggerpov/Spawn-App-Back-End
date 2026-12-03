@@ -431,7 +431,7 @@ public class ActivityServiceTests {
         ActivityDTO creationDTO = new ActivityDTO(
                 null,
                 "Test Activity",
-                OffsetDateTime.now().minusHours(2), // start time 2 hours ago (past the 1 hour grace)
+                OffsetDateTime.now().minusHours(3), // start time 3 hours ago (past the 2 hour grace)
                 OffsetDateTime.now().plusHours(1), // end time 1 hour from now (valid)
                 locationDTO,
                 null,
@@ -460,7 +460,7 @@ public class ActivityServiceTests {
         
         assertEquals("Failed to create Activity", exception.getMessage());
         assertTrue(exception.getCause() instanceof IllegalArgumentException);
-        assertEquals("Activity start time can't be more than an hour in the past", exception.getCause().getMessage());
+        assertEquals("Activity start time can't be more than 2 hours in the past", exception.getCause().getMessage());
         
         // Verify that the activity was not saved
         verify(ActivityRepository, never()).save(any(Activity.class));
@@ -550,13 +550,13 @@ public class ActivityServiceTests {
         
         // Create partial update with past start time
         ActivityPartialUpdateDTO updates = new ActivityPartialUpdateDTO();
-        updates.setStartTime(OffsetDateTime.now().minusHours(2).toString()); // 2 hours ago
+        updates.setStartTime(OffsetDateTime.now().minusHours(3).toString()); // 3 hours ago
         
         // Expect IllegalArgumentException when trying to update start time to past
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, 
                 () -> ActivityService.partialUpdateActivity(updates, activityId));
         
-        assertEquals("Activity start time can't be more than an hour in the past", exception.getMessage());
+        assertEquals("Activity start time can't be more than 2 hours in the past", exception.getMessage());
         
         // Verify that the activity was not saved
         verify(ActivityRepository, never()).save(any(Activity.class));

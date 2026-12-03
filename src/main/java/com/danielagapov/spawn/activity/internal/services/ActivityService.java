@@ -59,10 +59,11 @@ import java.util.stream.Collectors;
 public class ActivityService implements IActivityService {
     /**
      * How far in the past a start time may be. People often create an activity a few minutes after it started,
-     * so a start time up to an hour ago is fine; only older ones are rejected.
+     * so the apps allow a start time up to an hour ago. The server allows two, since filling in the rest of the
+     * form takes a few minutes after the time is picked.
      */
-    static final java.time.Duration START_TIME_GRACE = java.time.Duration.ofHours(1);
-    static final String START_TIME_TOO_EARLY_MESSAGE = "Activity start time can't be more than an hour in the past";
+    static final java.time.Duration START_TIME_GRACE = java.time.Duration.ofHours(2);
+    static final String START_TIME_TOO_EARLY_MESSAGE = "Activity start time can't be more than 2 hours in the past";
 
     private final IActivityRepository repository;
     private final IActivityTypeRepository activityTypeRepository;
