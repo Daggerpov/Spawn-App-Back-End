@@ -399,6 +399,25 @@ class ActivityControllerTests {
         verify(logger, times(1)).error(contains("User not invited to activity"));
     }
 
+    @Test
+    void toggleParticipation_ShouldReturnForbidden_WhenCallerIsSomeoneElse() throws Exception {
+        when(authenticatedUserProvider.getCurrentUserId()).thenReturn(Optional.of(UUID.randomUUID()));
+
+        mockMvc.perform(put("/api/v1/activities/{activityId}/toggle-status/{userId}", activityId, userId))
+                .andExpect(status().isForbidden());
+
+        verify(activityService, never()).toggleParticipation(any(), any());
+    }
+
+    @Test
+    void toggleParticipation_ShouldReturnOk_WhenCallerIsTheUser() throws Exception {
+        when(authenticatedUserProvider.getCurrentUserId()).thenReturn(Optional.of(userId));
+        when(activityService.toggleParticipation(activityId, userId)).thenReturn(fullFeedActivityDTO);
+
+        mockMvc.perform(put("/api/v1/activities/{activityId}/toggle-status/{userId}", activityId, userId))
+                .andExpect(status().isOk());
+    }
+
     // MARK: - GET Feed Activities Tests
 
     @Test

@@ -195,6 +195,13 @@ public class ActivityController {
             logger.error("Invalid parameters: userId or activityId is null");
             return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
         }
+        // Friends of the creator can now join without an invite, so only let people change their own status
+        UUID callerId = authenticatedUserProvider.getCurrentUserId().orElse(null);
+        if (callerId != null && !callerId.equals(userId)) {
+            logger.warn("User " + LoggingUtils.formatUserIdInfo(callerId) + " tried to toggle participation for user: "
+                    + LoggingUtils.formatUserIdInfo(userId) + " in activity: " + activityId);
+            return new ResponseEntity<>(HttpStatus.FORBIDDEN);
+        }
         try {
             FullFeedActivityDTO updatedActivityAfterParticipationToggle = activityService.toggleParticipation(activityId, userId);
             return new ResponseEntity<>(updatedActivityAfterParticipationToggle, HttpStatus.OK);
