@@ -735,60 +735,30 @@ public class UserService implements IUserService {
     @Override
     public List<BaseUserDTO> findUsersByPhoneNumbers(List<String> phoneNumbers, UUID requestingUserId) {
         try {
-            logger.info("Finding users by phone numbers for contact cross-reference. Phone numbers count: " + phoneNumbers.size() + ", requesting user: " + LoggingUtils.formatUserIdInfo(requestingUserId));
-
-            // Debug: Log all incoming phone numbers
-            logger.info("🔍 INCOMING PHONE NUMBERS:");
-            for (int i = 0; i < phoneNumbers.size(); i++) {
-                logger.info("  [" + i + "] Original: '" + phoneNumbers.get(i) + "'");
-            }
-
-            // Generate all possible search variants for flexible matching
-            // This allows us to find matches even when numbers are stored in different formats
+            // Contact phone numbers come from the user's address book and are only used for this lookup: never log them,
+            // or the names and numbers they match. Counts are enough to debug matching.
             List<String> searchVariants = PhoneNumberMatchingUtil.getSearchVariants(phoneNumbers);
-
-            logger.info("🔄 GENERATED " + searchVariants.size() + " SEARCH VARIANTS:");
-            searchVariants.forEach(variant -> logger.info("  - '" + variant + "'"));
-
             if (searchVariants.isEmpty()) {
-                logger.info("❌ No valid phone number variants to search for");
+                logger.info("Contact cross-reference for " + LoggingUtils.formatUserIdInfo(requestingUserId)
+                        + ": no valid numbers among " + phoneNumbers.size());
                 return Collections.emptyList();
             }
 
             // Use database query with all variants instead of loading all users into memory
             List<User> matchingUsers = repository.findByPhoneNumberIn(searchVariants);
 
-            logger.info("📞 FOUND " + matchingUsers.size() + " USERS WITH MATCHING PHONE NUMBERS");
-            matchingUsers.forEach(user -> {
-                String displayPhone = user.getOptionalPhoneNumber().orElse("(no phone)");
-                logger.info("  - User: " + user.getDisplayName() + " (" + user.getOptionalUsername().orElse("no username") + ") with phone: " + displayPhone);
-            });
-
-            // Filter out the requesting user, admin users, and inactive users
+            // Leave out the requesting user, admin users, and accounts that haven't finished sign-up
             List<User> filteredUsers = matchingUsers.stream()
                     .distinct()
-                    .filter(user -> {
-                        boolean keep = !user.getId().equals(requestingUserId) &&
-                                !isAdminUser(user) &&
-                                user.getStatus() == UserStatus.ACTIVE &&
-                                user.getOptionalPhoneNumber().isPresent(); // Ensure phone number is actually present
-
-                        if (!keep) {
-                            String reason = user.getId().equals(requestingUserId) ? "requesting user" :
-                                    isAdminUser(user) ? "admin user" :
-                                            user.getStatus() != UserStatus.ACTIVE ? "inactive status: " + user.getStatus() :
-                                                    !user.getOptionalPhoneNumber().isPresent() ? "no valid phone number" : "unknown";
-                            logger.info("🚫 FILTERED OUT USER: " + user.getDisplayName() + " (reason: " + reason + ")");
-                        }
-                        return keep;
-                    })
+                    .filter(user -> !user.getId().equals(requestingUserId) &&
+                            !isAdminUser(user) &&
+                            user.getStatus() == UserStatus.ACTIVE &&
+                            user.getOptionalPhoneNumber().isPresent())
                     .collect(Collectors.toList());
 
-            logger.info("✅ FINAL RESULT: Found " + filteredUsers.size() + " matching users for contact cross-reference");
-            filteredUsers.forEach(user -> {
-                String displayPhone = user.getOptionalPhoneNumber().orElse("(no phone)");
-                logger.info("  - FINAL: " + user.getDisplayName() + " (" + user.getOptionalUsername().orElse("no username") + ") with phone: " + displayPhone);
-            });
+            logger.info("Contact cross-reference for " + LoggingUtils.formatUserIdInfo(requestingUserId) + ": "
+                    + phoneNumbers.size() + " numbers, " + searchVariants.size() + " variants, "
+                    + matchingUsers.size() + " matched, " + filteredUsers.size() + " returned");
 
             // Convert to DTOs
             return UserMapper.toDTOList(filteredUsers);

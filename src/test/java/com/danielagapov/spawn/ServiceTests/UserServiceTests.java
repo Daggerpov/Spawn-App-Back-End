@@ -431,6 +431,32 @@ public class UserServiceTests {
         assertEquals("https://cdn.example.com/" + userId, result.getProfilePicture());
     }
 
+    @Test
+    void findUsersByPhoneNumbers_returnsActiveMatchesAndNeverLogsNumbersOrNames() {
+        UUID requesterId = UUID.randomUUID();
+        User requester = createUser(requesterId, "requester", "requester@spawn.test");
+        requester.setPhoneNumber("+16045559000");
+        User friend = createUser(UUID.randomUUID(), "jamie", "jamie@spawn.test");
+        friend.setPhoneNumber("+16045551001");
+        User midSignUp = createUser(UUID.randomUUID(), "pending", "pending@spawn.test");
+        midSignUp.setPhoneNumber("+16045551002");
+        midSignUp.setStatus(UserStatus.CONTACT_IMPORT);
+        User admin = createUser(UUID.randomUUID(), "admin", "admin@spawn.test");
+        admin.setPhoneNumber("+16045551003");
+        when(userRepository.findByPhoneNumberIn(anyList())).thenReturn(List.of(requester, friend, midSignUp, admin));
+
+        List<BaseUserDTO> result = userService.findUsersByPhoneNumbers(
+                List.of("(604) 555-1001", "604-555-1002", "+1 604 555 1003", "6045559000"), requesterId);
+
+        assertEquals(List.of(friend.getId()), result.stream().map(BaseUserDTO::getId).toList());
+        org.mockito.ArgumentCaptor<String> logged = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(logger, atLeastOnce()).info(logged.capture());
+        for (String line : logged.getAllValues()) {
+            assertFalse(line.matches("(?s).*555.?1\\d{3}.*|.*555.?9000.*"), "phone number in log: " + line);
+            assertFalse(line.contains("jamie") || line.contains("pending"), "user name in log: " + line);
+        }
+    }
+
     private User createUser(UUID id, String username, String email) {
         User user = new User();
         user.setId(id);
