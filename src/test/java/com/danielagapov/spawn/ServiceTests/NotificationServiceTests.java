@@ -7,6 +7,7 @@ import com.danielagapov.spawn.notification.internal.domain.NotificationPreferenc
 import com.danielagapov.spawn.notification.internal.repositories.IDeviceTokenRepository;
 import com.danielagapov.spawn.notification.internal.repositories.INotificationPreferencesRepository;
 import com.danielagapov.spawn.notification.internal.services.FCMService;
+import com.danielagapov.spawn.notification.internal.services.NotificationVO;
 import com.danielagapov.spawn.notification.internal.services.NotificationService;
 import com.danielagapov.spawn.shared.exceptions.Logger.ILogger;
 import com.danielagapov.spawn.shared.util.DeviceType;
@@ -20,14 +21,19 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import com.google.firebase.messaging.FirebaseMessagingException;
+import com.google.firebase.messaging.MessagingErrorCode;
 
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutionException;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.*;
 
 /**
@@ -451,6 +457,61 @@ class NotificationServiceTests {
             assertThat(result1).isNotNull();
             assertThat(result2).isNotNull();
             verify(notificationPreferencesRepository, times(2)).save(any(NotificationPreferences.class));
+        }
+    }
+
+    @Nested
+    @DisplayName("Send Notification Tests")
+    class SendNotificationTests {
+
+        private DeviceToken token(String value, DeviceType type) {
+            DeviceToken token = new DeviceToken();
+            token.setId(UUID.randomUUID());
+            token.setToken(value);
+            token.setUser(testUser);
+            token.setDeviceType(type);
+            return token;
+        }
+
+        private ExecutionException fcmError(MessagingErrorCode code) {
+            FirebaseMessagingException error = mock(FirebaseMessagingException.class);
+            when(error.getMessagingErrorCode()).thenReturn(code);
+            return new ExecutionException(error);
+        }
+
+        @Test
+        @DisplayName("Should delete tokens FCM reports as dead and still send to the others")
+        void shouldDeleteDeadTokens() throws Exception {
+            DeviceToken uninstalled = token("uninstalled", DeviceType.ANDROID);
+            DeviceToken oldProject = token("old-project", DeviceType.IOS);
+            DeviceToken live = token("live", DeviceType.IOS);
+            when(userService.getUserEntityById(userId)).thenReturn(testUser);
+            when(deviceTokenRepository.findByUserId(userId)).thenReturn(List.of(uninstalled, oldProject, live));
+            doThrow(fcmError(MessagingErrorCode.UNREGISTERED)).when(fcmService)
+                .sendMessageToToken(argThat(n -> n != null && "uninstalled".equals(n.getDeviceToken())));
+            doThrow(fcmError(MessagingErrorCode.SENDER_ID_MISMATCH)).when(fcmService)
+                .sendMessageToToken(argThat(n -> n != null && "old-project".equals(n.getDeviceToken())));
+
+            notificationService.sendNotificationToUser(userId, "Title", "Body", Map.of());
+
+            verify(fcmService, times(3)).sendMessageToToken(any(NotificationVO.class));
+            verify(deviceTokenRepository).deleteById(uninstalled.getId());
+            verify(deviceTokenRepository).deleteById(oldProject.getId());
+            verify(deviceTokenRepository, never()).deleteById(live.getId());
+        }
+
+        @Test
+        @DisplayName("Should keep tokens when FCM fails for a temporary reason")
+        void shouldKeepTokensOnTemporaryErrors() throws Exception {
+            DeviceToken live = token("live", DeviceType.ANDROID);
+            when(userService.getUserEntityById(userId)).thenReturn(testUser);
+            when(deviceTokenRepository.findByUserId(userId)).thenReturn(List.of(live));
+            doThrow(fcmError(MessagingErrorCode.UNAVAILABLE)).when(fcmService).sendMessageToToken(any(NotificationVO.class));
+
+            assertThatCode(() -> notificationService.sendNotificationToUser(userId, "Title", "Body", Map.of()))
+                .doesNotThrowAnyException();
+
+            verify(deviceTokenRepository, never()).deleteById(any());
         }
     }
 }

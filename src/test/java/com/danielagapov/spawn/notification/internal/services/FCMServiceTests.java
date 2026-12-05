@@ -72,4 +72,26 @@ class FCMServiceTests {
             verifyNoMoreInteractions(logger);
         }
     }
+
+    private static FirebaseMessagingException providerError(MessagingErrorCode code) {
+        var error = mock(FirebaseMessagingException.class);
+        when(error.getMessagingErrorCode()).thenReturn(code);
+        return error;
+    }
+
+    @Test
+    void deadTokenMeansUninstalledOrOtherFirebaseProject() {
+        assertTrue(FCMService.isDeadToken(new ExecutionException(providerError(MessagingErrorCode.UNREGISTERED))));
+        assertTrue(FCMService.isDeadToken(new ExecutionException(providerError(MessagingErrorCode.SENDER_ID_MISMATCH))));
+        assertTrue(FCMService.isDeadToken(providerError(MessagingErrorCode.UNREGISTERED)));
+    }
+
+    @Test
+    void transientOrPayloadErrorsAreNotDeadTokens() {
+        assertFalse(FCMService.isDeadToken(new ExecutionException(providerError(MessagingErrorCode.UNAVAILABLE))));
+        assertFalse(FCMService.isDeadToken(new ExecutionException(providerError(MessagingErrorCode.INVALID_ARGUMENT))));
+        assertFalse(FCMService.isDeadToken(new ExecutionException(providerError(MessagingErrorCode.THIRD_PARTY_AUTH_ERROR))));
+        assertFalse(FCMService.isDeadToken(new ExecutionException(providerError(null))));
+        assertFalse(FCMService.isDeadToken(new IllegalStateException("Firebase Admin is not initialized")));
+    }
 }
