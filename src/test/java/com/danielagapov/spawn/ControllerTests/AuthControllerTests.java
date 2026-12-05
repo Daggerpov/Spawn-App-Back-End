@@ -254,22 +254,25 @@ class AuthControllerTests {
     void refreshToken_ShouldReturnOk_WhenTokenRefreshed() {
         HttpServletRequest request = mock(HttpServletRequest.class);
         String newToken = "new-access-token";
+        String newRefreshToken = "new-refresh-token";
         
-        when(jwtService.refreshAccessToken(request)).thenReturn(newToken);
+        when(jwtService.refreshTokens(request)).thenReturn(new IJWTService.RefreshedTokens(newToken, newRefreshToken));
 
         ResponseEntity<String> response = authController.refreshToken(request);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals(newToken, response.getBody());
-        assertNotNull(response.getHeaders().get("Authorization"));
-        verify(jwtService, times(1)).refreshAccessToken(request);
+        assertEquals("Bearer " + newToken, response.getHeaders().getFirst("Authorization"));
+        // The refresh token is renewed too, so people who use the app stay signed in
+        assertEquals(newRefreshToken, response.getHeaders().getFirst("X-Refresh-Token"));
+        verify(jwtService, times(1)).refreshTokens(request);
     }
 
     @Test
     void refreshToken_ShouldReturnBadRequest_WhenNoToken() {
         HttpServletRequest request = mock(HttpServletRequest.class);
         
-        when(jwtService.refreshAccessToken(request))
+        when(jwtService.refreshTokens(request))
                 .thenThrow(new TokenNotFoundException("No refresh token found"));
 
         ResponseEntity<String> response = authController.refreshToken(request);
@@ -283,7 +286,7 @@ class AuthControllerTests {
         HttpServletRequest request = mock(HttpServletRequest.class);
         
         // BadTokenException has no-arg constructor
-        when(jwtService.refreshAccessToken(request))
+        when(jwtService.refreshTokens(request))
                 .thenThrow(new BadTokenException());
 
         ResponseEntity<String> response = authController.refreshToken(request);
@@ -614,17 +617,43 @@ class AuthControllerTests {
     }
 
     @Test
-    void quickSignIn_ShouldReturnInternalServerError_WhenTokenInvalid() {
+    void quickSignIn_ShouldReturnInternalServerError_WhenUnexpectedError() {
         HttpServletRequest request = mock(HttpServletRequest.class);
         
-        when(request.getHeader("Authorization")).thenReturn("Bearer invalid-token");
-        when(authService.getUserByToken("invalid-token"))
-                .thenThrow(new RuntimeException("Invalid token"));
+        when(request.getHeader("Authorization")).thenReturn("Bearer some-token");
+        when(authService.getUserByToken("some-token"))
+                .thenThrow(new RuntimeException("Database unavailable"));
 
         ResponseEntity<?> response = authController.quickSignIn(request);
 
         assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, response.getStatusCode());
         verify(logger, times(1)).error(contains("Error retrieving user"));
+    }
+
+    @Test
+    void quickSignIn_ShouldReturnUnauthorized_WhenTokenInvalid() {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+
+        when(request.getHeader("Authorization")).thenReturn("Bearer invalid-token");
+        when(authService.getUserByToken("invalid-token"))
+                .thenThrow(new io.jsonwebtoken.MalformedJwtException("Invalid token"));
+
+        ResponseEntity<?> response = authController.quickSignIn(request);
+
+        assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode());
+    }
+
+    @Test
+    void quickSignIn_ShouldReturnUnauthorized_WhenUserNoLongerExists() {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+
+        when(request.getHeader("Authorization")).thenReturn("Bearer deleted-user-token");
+        when(authService.getUserByToken("deleted-user-token"))
+                .thenThrow(new BaseNotFoundException(EntityType.User, "gone@example.com", "email"));
+
+        ResponseEntity<?> response = authController.quickSignIn(request);
+
+        assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode());
     }
 
     // MARK: - Update User Details Tests

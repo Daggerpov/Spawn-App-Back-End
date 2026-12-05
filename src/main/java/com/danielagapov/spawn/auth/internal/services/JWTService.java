@@ -110,6 +110,11 @@ public class JWTService implements IJWTService {
 
     @Override
     public String refreshAccessToken(HttpServletRequest request) {
+        return refreshTokens(request).accessToken();
+    }
+
+    @Override
+    public RefreshedTokens refreshTokens(HttpServletRequest request) {
         final String authHeader = request.getHeader("Authorization");
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
             throw new TokenNotFoundException("No refresh token found");
@@ -119,9 +124,10 @@ public class JWTService implements IJWTService {
         final String subject;
         try {
             subject = extractUsername(token); // This actually extracts the subject, which could be username or email
-        } catch (Exception e) {
-            logger.error("Failed to extract subject. Invalid or expired token: " + e.getMessage());
-            throw e;
+        } catch (JwtException | IllegalArgumentException e) {
+            // Expired, tampered with or malformed: the client has to sign in again, so answer 401 (not 500)
+            logger.warn("Refresh token rejected: " + e.getMessage());
+            throw new BadTokenException();
         }
         
         if (subject == null) {
@@ -157,9 +163,11 @@ public class JWTService implements IJWTService {
         }
         
         if (isTokenNonExpired(token) && isMatchingTokenType(token, TokenType.REFRESH)) {
-            // This is a valid refresh token, grant a new access token to the requester
-            String newAccessToken = generateAccessToken(usernameForNewToken);
-            return newAccessToken;
+            // A valid refresh token: grant a new access token and a renewed refresh token
+            return new RefreshedTokens(
+                    generateAccessToken(usernameForNewToken),
+                    generateRefreshToken(usernameForNewToken)
+            );
         } else {
             logger.warn("Expired or invalid token type found for subject: " + subject);
             throw new BadTokenException();

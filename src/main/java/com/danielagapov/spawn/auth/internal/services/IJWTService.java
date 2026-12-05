@@ -30,6 +30,19 @@ public interface IJWTService {
 
     String refreshAccessToken(HttpServletRequest request);
 
+    /**
+     * Checks the refresh token in the Authorization header and issues a new access token and a new refresh token
+     * for the same user. Renewing the refresh token keeps someone who uses the app signed in, instead of signing
+     * everyone out a fixed time after they first signed in.
+     *
+     * @throws com.danielagapov.spawn.shared.exceptions.Token.TokenNotFoundException when no bearer token was sent
+     * @throws com.danielagapov.spawn.shared.exceptions.Token.BadTokenException when the token is expired, tampered
+     *         with, not a refresh token, or belongs to no user
+     */
+    RefreshedTokens refreshTokens(HttpServletRequest request);
+
+    record RefreshedTokens(String accessToken, String refreshToken) {}
+
     String generateRefreshToken(String username);
 
     /**
