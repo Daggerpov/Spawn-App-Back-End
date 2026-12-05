@@ -234,9 +234,7 @@ public class AuthService implements IAuthService {
         if (dto.getPhoneNumber() != null && !dto.getPhoneNumber().equals(currentPhone)) {
             String cleanedPhoneNumber = PhoneNumberValidator.cleanPhoneNumber(dto.getPhoneNumber());
             if (cleanedPhoneNumber == null || cleanedPhoneNumber.trim().isEmpty()) {
-                logger.warn("Invalid phone number format for user " + LoggingUtils.formatUserIdInfo(user.getId()) + 
-                           ". Received: '" + dto.getPhoneNumber() + "', cleaned result: " + 
-                           (cleanedPhoneNumber == null ? "null" : "'" + cleanedPhoneNumber + "'"));
+                logger.warn("Invalid phone number format for user " + LoggingUtils.formatUserIdInfo(user.getId()));
                 throw new IllegalArgumentException("Invalid phone number format: " + dto.getPhoneNumber());
             }
             
@@ -246,8 +244,7 @@ public class AuthService implements IAuthService {
                     throw new PhoneNumberAlreadyExistsException("Phone number already exists");
                 }
                 user.setPhoneNumber(cleanedPhoneNumber);
-                logger.info("Updated phone number for user: " + LoggingUtils.formatUserIdInfo(user.getId()) + 
-                           " from '" + currentPhone + "' to '" + cleanedPhoneNumber + "'");
+                logger.info("Updated phone number for user: " + LoggingUtils.formatUserIdInfo(user.getId()));
             }
         }
         
