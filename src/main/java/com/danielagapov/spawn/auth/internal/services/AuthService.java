@@ -170,8 +170,11 @@ public class AuthService implements IAuthService {
 
     @Override
     public AuthResponseDTO getUserByToken(String token) {
-        final String username = jwtService.extractUsername(token);
-        User user = userService.getUserEntityByUsername(username);
+        // The subject is the username, or the email for OAuth users who haven't picked a username yet
+        final String subject = jwtService.extractUsername(token);
+        User user = userService.existsByUsername(subject)
+                ? userService.getUserEntityByUsername(subject)
+                : userService.getUserByEmail(subject);
         
         // Determine the auth provider for this user
         boolean isOAuthUser = oauthService.isOAuthUser(user.getId());

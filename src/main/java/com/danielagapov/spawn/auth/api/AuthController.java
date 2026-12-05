@@ -18,6 +18,7 @@ import com.danielagapov.spawn.auth.internal.services.IJWTService;
 import com.danielagapov.spawn.auth.internal.services.IOAuthService;
 import com.danielagapov.spawn.user.internal.services.IUserService;
 import com.danielagapov.spawn.shared.util.ErrorResponse;
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
@@ -131,9 +132,11 @@ public class AuthController {
     public ResponseEntity<String> refreshToken(HttpServletRequest request) {
         try {
             HttpHeaders headers = new HttpHeaders();
-            String token = jwtService.refreshAccessToken(request);
-            headers.add("Authorization", "Bearer " + token);
-            return ResponseEntity.ok().headers(headers).body(token);
+            IJWTService.RefreshedTokens tokens = jwtService.refreshTokens(request);
+            headers.add("Authorization", "Bearer " + tokens.accessToken());
+            // A renewed refresh token (same format as login): clients that save it stay signed in while they use the app
+            headers.add("X-Refresh-Token", tokens.refreshToken());
+            return ResponseEntity.ok().headers(headers).body(tokens.accessToken());
         } catch (TokenNotFoundException e) {
             logger.error("No authorization token found for refresh: " + e.getMessage());
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body("No authorization token found");
@@ -339,6 +342,10 @@ public class AuthController {
         try {
             AuthResponseDTO authResponse = authService.getUserByToken(request.getHeader("Authorization").substring(7));
             return new ResponseEntity<>(authResponse, HttpStatus.OK);
+        } catch (JwtException | BadTokenException | BaseNotFoundException e) {
+            // The token can't be used or its user no longer exists: the client has to sign in again
+            logger.warn("Quick sign-in rejected: " + e.getMessage());
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ErrorResponse("Please sign in again"));
         } catch (Exception e) {
             logger.error("Error retrieving user: " + e.getMessage());
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(new ErrorResponse("Error while performing quick sign-in"));

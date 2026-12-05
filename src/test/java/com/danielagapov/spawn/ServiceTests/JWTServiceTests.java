@@ -377,6 +377,107 @@ class JWTServiceTests {
     }
 
     @Nested
+    @DisplayName("Refresh Token Renewal Tests")
+    class RefreshTokenRenewalTests {
+
+        private String tokenSignedWithTestSecret(String subject, String type, long expiresInMillis) {
+            long now = System.currentTimeMillis();
+            return io.jsonwebtoken.Jwts.builder()
+                    .claims().add("type", type).subject(subject)
+                    .issuer("spawn-backend").audience().add("spawn-app").and()
+                    .issuedAt(new java.util.Date(now - 1000L * 60 * 60 * 24 * 61))
+                    .expiration(new java.util.Date(now + expiresInMillis))
+                    .and()
+                    .signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(
+                            io.jsonwebtoken.io.Decoders.BASE64.decode(TEST_SIGNING_SECRET)), io.jsonwebtoken.Jwts.SIG.HS256)
+                    .compact();
+        }
+
+        @Test
+        @DisplayName("Should issue a renewed refresh token along with the access token")
+        void shouldIssueRenewedRefreshToken() {
+            String refreshToken = jwtService.generateRefreshToken(TEST_USERNAME);
+            when(httpServletRequest.getHeader("Authorization")).thenReturn("Bearer " + refreshToken);
+            when(userService.existsByUsername(TEST_USERNAME)).thenReturn(true);
+
+            IJWTService.RefreshedTokens tokens = jwtService.refreshTokens(httpServletRequest);
+
+            assertThat(jwtService.extractUsername(tokens.accessToken())).isEqualTo(TEST_USERNAME);
+            assertThat(jwtService.extractUsername(tokens.refreshToken())).isEqualTo(TEST_USERNAME);
+
+            // The renewed token is a refresh token: it can be used for the next refresh, but not as an access token
+            when(userDetails.getUsername()).thenReturn(TEST_USERNAME);
+            assertThat(jwtService.isValidToken(tokens.refreshToken(), userDetails)).isFalse();
+            when(httpServletRequest.getHeader("Authorization")).thenReturn("Bearer " + tokens.refreshToken());
+            assertThat(jwtService.refreshTokens(httpServletRequest).accessToken()).isNotBlank();
+        }
+
+        @Test
+        @DisplayName("Should push the refresh token's expiry out by a full term")
+        void shouldExtendRefreshTokenExpiry() {
+            // Issued 61 days ago, 5 minutes left
+            String almostExpired = tokenSignedWithTestSecret(TEST_USERNAME, "REFRESH", 1000L * 60 * 5);
+            when(httpServletRequest.getHeader("Authorization")).thenReturn("Bearer " + almostExpired);
+            when(userService.existsByUsername(TEST_USERNAME)).thenReturn(true);
+
+            IJWTService.RefreshedTokens tokens = jwtService.refreshTokens(httpServletRequest);
+
+            java.util.Date renewedExpiry = io.jsonwebtoken.Jwts.parser()
+                    .verifyWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(io.jsonwebtoken.io.Decoders.BASE64.decode(TEST_SIGNING_SECRET)))
+                    .build().parseSignedClaims(tokens.refreshToken()).getPayload().getExpiration();
+            assertThat(renewedExpiry).isAfter(new java.util.Date(System.currentTimeMillis() + 1000L * 60 * 60 * 24 * 59));
+        }
+
+        @Test
+        @DisplayName("Should renew an OAuth user's token under their username once they have one")
+        void shouldRenewOAuthTokenUnderUsername() {
+            String refreshToken = jwtService.generateRefreshToken(TEST_EMAIL);
+            when(httpServletRequest.getHeader("Authorization")).thenReturn("Bearer " + refreshToken);
+            when(userService.existsByUsername(TEST_EMAIL)).thenReturn(false);
+            when(userService.existsByEmail(TEST_EMAIL)).thenReturn(true);
+            User user = new User();
+            user.setEmail(TEST_EMAIL);
+            user.setUsername(TEST_USERNAME);
+            when(userService.getUserByEmail(TEST_EMAIL)).thenReturn(user);
+
+            IJWTService.RefreshedTokens tokens = jwtService.refreshTokens(httpServletRequest);
+
+            assertThat(jwtService.extractUsername(tokens.refreshToken())).isEqualTo(TEST_USERNAME);
+        }
+
+        @Test
+        @DisplayName("Should reject an expired refresh token as a bad token (401), not an error (500)")
+        void shouldRejectExpiredRefreshTokenAsBadToken() {
+            String expired = tokenSignedWithTestSecret(TEST_USERNAME, "REFRESH", -1000L * 60);
+            when(httpServletRequest.getHeader("Authorization")).thenReturn("Bearer " + expired);
+
+            assertThatThrownBy(() -> jwtService.refreshTokens(httpServletRequest))
+                .isInstanceOf(BadTokenException.class);
+            verify(userService, never()).existsByUsername(anyString());
+        }
+
+        @Test
+        @DisplayName("Should reject a tampered refresh token as a bad token")
+        void shouldRejectTamperedRefreshTokenAsBadToken() {
+            String valid = jwtService.generateRefreshToken(TEST_USERNAME);
+            String tampered = valid.substring(0, valid.length() - 5) + "xxxxx";
+            when(httpServletRequest.getHeader("Authorization")).thenReturn("Bearer " + tampered);
+
+            assertThatThrownBy(() -> jwtService.refreshTokens(httpServletRequest))
+                .isInstanceOf(BadTokenException.class);
+        }
+
+        @Test
+        @DisplayName("Should reject a malformed refresh token as a bad token")
+        void shouldRejectMalformedRefreshTokenAsBadToken() {
+            when(httpServletRequest.getHeader("Authorization")).thenReturn("Bearer not-a-jwt");
+
+            assertThatThrownBy(() -> jwtService.refreshTokens(httpServletRequest))
+                .isInstanceOf(BadTokenException.class);
+        }
+    }
+
+    @Nested
     @DisplayName("Security Tests")
     class SecurityTests {
 
