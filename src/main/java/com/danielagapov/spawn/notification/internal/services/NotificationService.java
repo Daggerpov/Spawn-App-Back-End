@@ -229,19 +229,33 @@ public class NotificationService {
      */
     private void sendNotificationsToDevices(List<DeviceToken> deviceTokens, String title, String message, Map<String, String> data) {
         for (DeviceToken deviceToken : deviceTokens) {
-            sendNotificationToDevice(new NotificationVO(deviceToken.getToken(), title, message, data));
+            sendNotificationToDevice(deviceToken, new NotificationVO(deviceToken.getToken(), title, message, data));
         }
     }
 
     /**
-     * Send notification to a single device
+     * Send notification to a single device. Tokens FCM reports as dead are deleted so later
+     * sends don't keep failing on them.
      */
-    private void sendNotificationToDevice(NotificationVO notification) {
+    private void sendNotificationToDevice(DeviceToken deviceToken, NotificationVO notification) {
         try {
             fcmService.sendMessageToToken(notification);
         } catch (Exception e) {
+            if (FCMService.isDeadToken(e)) {
+                removeDeadToken(deviceToken);
+                return;
+            }
             logger.error("Error sending notification to device: " + e.getClass().getSimpleName());
             // Continue with other devices
+        }
+    }
+
+    private void removeDeadToken(DeviceToken deviceToken) {
+        try {
+            deviceTokenRepository.deleteById(deviceToken.getId());
+            logger.info("Removed a dead " + deviceToken.getDeviceType() + " device token");
+        } catch (Exception e) {
+            logger.error("Could not remove a dead device token: " + e.getClass().getSimpleName());
         }
     }
 

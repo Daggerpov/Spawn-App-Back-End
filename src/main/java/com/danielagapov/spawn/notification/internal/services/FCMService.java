@@ -50,6 +50,19 @@ public class FCMService {
     }
 
     /**
+     * True when FCM says a token can never be delivered to again: the app was uninstalled or
+     * the token was issued by a different Firebase project (e.g. builds from before spawn-e806a).
+     */
+    static boolean isDeadToken(Throwable error) {
+        Throwable cause = error instanceof ExecutionException ? error.getCause() : error;
+        if (!(cause instanceof FirebaseMessagingException providerError)) {
+            return false;
+        }
+        MessagingErrorCode code = providerError.getMessagingErrorCode();
+        return code == MessagingErrorCode.UNREGISTERED || code == MessagingErrorCode.SENDER_ID_MISMATCH;
+    }
+
+    /**
      * Builds the APNs (Apple Push Notification Service) configuration for iOS devices.
      *
      * @param topic the iOS topic, usually the app bundle ID
