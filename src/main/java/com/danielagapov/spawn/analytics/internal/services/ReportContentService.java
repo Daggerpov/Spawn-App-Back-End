@@ -16,6 +16,8 @@ import com.danielagapov.spawn.user.internal.services.IUserService;
 import com.danielagapov.spawn.shared.exceptions.Logger.Logger;
 import lombok.AllArgsConstructor;
 import org.springframework.dao.DataAccessException;
+import org.springframework.cache.annotation.CacheEvict;
+import com.danielagapov.spawn.shared.util.CacheNames;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
@@ -36,6 +38,8 @@ public class ReportContentService implements IReportContentService {
 
 
     @Override
+    // A report hides the reported person from recommendations (everyone's, when a moderator reports).
+    @CacheEvict(value = CacheNames.RECOMMENDED_FRIENDS, allEntries = true)
     public ReportedContentDTO fileReport(CreateReportedContentDTO createReportDTO) {
         ReportedContent report = new ReportedContent();
         
