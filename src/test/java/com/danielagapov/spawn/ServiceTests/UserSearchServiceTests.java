@@ -66,6 +66,9 @@ class UserSearchServiceTests {
     @Mock
     private com.danielagapov.spawn.user.internal.services.IUserFriendshipQueryService friendshipQueryService;
 
+    @Mock
+    private com.danielagapov.spawn.analytics.internal.repositories.IReportedContentRepository reportedContentRepository;
+
     @InjectMocks
     private UserSearchService userSearchService; // Core service with business logic
 
@@ -586,5 +589,21 @@ class UserSearchServiceTests {
         assertEquals(2, result.size());
         assertEquals(dated.getId(), result.get(0).getId());
         assertEquals(undated.getId(), result.get(1).getId());
+    }
+
+    @Test
+    void testExcludedUserIds_HidesBlockedReportedAndModeratorReported() {
+        UUID me = UUID.randomUUID();
+        UUID blocked = UUID.randomUUID(), reported = UUID.randomUUID(), modReported = UUID.randomUUID();
+        org.springframework.test.util.ReflectionTestUtils.setField(userSearchService, "moderatorUsernames", List.of("daniel"));
+        when(friendRequestService.getSentFriendRequestsByUserId(me)).thenReturn(List.of());
+        when(friendRequestService.getIncomingCreateFriendRequestsByUserId(me)).thenReturn(List.of());
+        when(blockedUserService.getBlockedUserIds(me)).thenReturn(List.of(blocked));
+        when(reportedContentRepository.findReportedOwnerIdsByReporterId(me)).thenReturn(List.of(reported));
+        when(reportedContentRepository.findReportedOwnerIdsByReporterUsernames(List.of("daniel"))).thenReturn(List.of(modReported));
+
+        var excluded = userSearchService.getExcludedUserIds(me);
+
+        assertTrue(excluded.containsAll(List.of(me, blocked, reported, modReported)));
     }
 }

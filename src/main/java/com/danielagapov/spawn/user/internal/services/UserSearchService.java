@@ -17,6 +17,7 @@ import com.danielagapov.spawn.user.internal.domain.User;
 import com.danielagapov.spawn.activity.api.IActivityService;
 import com.danielagapov.spawn.user.internal.repositories.IUserRepository;
 import com.danielagapov.spawn.analytics.internal.services.SearchAnalyticsService;
+import com.danielagapov.spawn.analytics.internal.repositories.IReportedContentRepository;
 import com.danielagapov.spawn.social.internal.services.IBlockedUserService;
 import com.danielagapov.spawn.social.internal.services.IFriendRequestService;
 import com.danielagapov.spawn.shared.util.SearchedUserResult;
@@ -54,6 +55,11 @@ public class UserSearchService implements IUserSearchService {
     private final IFuzzySearchService<User> fuzzySearchService;
     private final SearchAnalyticsService searchAnalyticsService;
     private final ILogger logger;
+    private final IReportedContentRepository reportedContentRepository;
+
+    // Accounts whose reports hide the reported person from everyone's recommendations.
+    @Value("${spawn.moderator-usernames:daniel}")
+    private List<String> moderatorUsernames;
 
     @Value("${ADMIN_USERNAME:admin}")
     private String adminUsername;
@@ -66,7 +72,8 @@ public class UserSearchService implements IUserSearchService {
                            IActivityService activityService,
                            IFuzzySearchService<User> fuzzySearchService,
                            SearchAnalyticsService searchAnalyticsService,
-                           ILogger logger) {
+                           ILogger logger,
+                           IReportedContentRepository reportedContentRepository) {
         this.friendRequestService = friendRequestService;
         this.userService = userService;
         this.friendshipQueryService = friendshipQueryService;
@@ -76,6 +83,7 @@ public class UserSearchService implements IUserSearchService {
         this.fuzzySearchService = fuzzySearchService;
         this.searchAnalyticsService = searchAnalyticsService;
         this.logger = logger;
+        this.reportedContentRepository = reportedContentRepository;
     }
 
 
@@ -557,7 +565,16 @@ public class UserSearchService implements IUserSearchService {
             logger.warn("Could not find admin user to exclude: " + e.getMessage());
         }
         
-        // Note: Blocked user filtering is now handled at the controller level
+        // Hide people this user blocked or reported, and anyone a Spawn moderator reported.
+        try {
+            excludedUserIds.addAll(blockedUserService.getBlockedUserIds(userId));
+            excludedUserIds.addAll(reportedContentRepository.findReportedOwnerIdsByReporterId(userId));
+            if (moderatorUsernames != null && !moderatorUsernames.isEmpty()) {
+                excludedUserIds.addAll(reportedContentRepository.findReportedOwnerIdsByReporterUsernames(moderatorUsernames));
+            }
+        } catch (Exception e) {
+            logger.warn("Could not load blocked/reported users to exclude: " + e.getMessage());
+        }
 
         return excludedUserIds;
     }
