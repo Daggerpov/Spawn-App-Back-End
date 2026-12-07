@@ -102,6 +102,33 @@ public class UserController {
         }
     }
 
+    // full path: /api/v1/users/{userId}/mutual-friends/{otherUserId}
+    // Returns ALL mutual friends between the signed-in user and otherUserId (sorted by name), minus blocked users.
+    @GetMapping("{userId}/mutual-friends/{otherUserId}")
+    public ResponseEntity<List<MinimalFriendDTO>> getMutualFriends(@PathVariable UUID userId, @PathVariable UUID otherUserId) {
+        UUID callerId = authenticatedUserProvider.getCurrentUserId().orElse(null);
+        if (callerId == null) {
+            logger.error("Unauthenticated request for mutual friends with " + LoggingUtils.formatUserIdInfo(otherUserId));
+            return new ResponseEntity<>(HttpStatus.UNAUTHORIZED);
+        }
+        if (!callerId.equals(userId)) {
+            logger.error("User " + LoggingUtils.formatUserIdInfo(callerId) + " tried to get mutual friends for "
+                    + LoggingUtils.formatUserIdInfo(userId));
+            return new ResponseEntity<>(HttpStatus.FORBIDDEN);
+        }
+        try {
+            List<MinimalFriendDTO> mutualFriends = userService.getMutualFriends(userId, otherUserId);
+            return new ResponseEntity<>(blockedUserService.filterOutBlockedUsers(mutualFriends, userId), HttpStatus.OK);
+        } catch (BaseNotFoundException e) {
+            logger.error("User not found while getting mutual friends: " + e.getMessage());
+            return new ResponseEntity<>(HttpStatus.NOT_FOUND);
+        } catch (Exception e) {
+            logger.error("Error getting mutual friends for " + LoggingUtils.formatUserIdInfo(userId) + " and "
+                    + LoggingUtils.formatUserIdInfo(otherUserId) + ": " + e.getMessage());
+            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
     // full path: /api/v1/users/friends-minimal/{id}
     // Returns minimal friend data (id, username, name, profilePicture) to reduce memory usage
     // Use this for friend selection lists in activity creation and activity type management

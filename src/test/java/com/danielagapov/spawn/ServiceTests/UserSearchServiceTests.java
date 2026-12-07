@@ -1,5 +1,7 @@
 package com.danielagapov.spawn.ServiceTests;
 
+import java.util.ArrayList;
+import com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO;
 import com.danielagapov.spawn.social.api.dto.FetchFriendRequestDTO;
 
 import com.danielagapov.spawn.user.api.dto.BaseUserDTO;
@@ -605,5 +607,61 @@ class UserSearchServiceTests {
         var excluded = userSearchService.getExcludedUserIds(me);
 
         assertTrue(excluded.containsAll(List.of(me, blocked, reported, modReported)));
+    }
+
+    @Test
+    void getRecommendedMutuals_ShouldIncludeAtMostThreeMutualFriendsAndLoadEachFriendOnce() {
+        UUID me = UUID.randomUUID();
+        List<User> myFriends = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            User f = new User(UUID.randomUUID(), "friend" + i, null, "Friend " + i, "bio", "f" + i + "@example.com");
+            myFriends.add(f);
+        }
+        User both = new User(UUID.randomUUID(), "both", null, "Both Of Them", "bio", "both@example.com");
+        User onlyOne = new User(UUID.randomUUID(), "one", null, "Only One", "bio", "one@example.com");
+
+        when(friendshipQueryService.getFriendUserIdsByUserId(me)).thenReturn(myFriends.stream().map(User::getId).toList());
+        // all four friends know "both"; only the first knows "onlyOne"
+        for (int i = 0; i < 4; i++) {
+            List<UUID> theirs = i == 0 ? List.of(me, both.getId(), onlyOne.getId()) : List.of(me, both.getId());
+            when(friendshipQueryService.getFriendUserIdsByUserId(myFriends.get(i).getId())).thenReturn(theirs);
+            lenient().when(friendshipQueryService.getUserEntityById(myFriends.get(i).getId())).thenReturn(myFriends.get(i));
+        }
+        when(friendshipQueryService.getUserEntityById(both.getId())).thenReturn(both);
+        when(friendshipQueryService.getUserEntityById(onlyOne.getId())).thenReturn(onlyOne);
+        when(friendRequestService.getSentFriendRequestsByUserId(me)).thenReturn(List.of());
+        when(friendRequestService.getIncomingCreateFriendRequestsByUserId(me)).thenReturn(List.of());
+
+        List<RecommendedFriendUserDTO> result = userSearchService.getRecommendedMutuals(me);
+
+        assertEquals(2, result.size());
+        RecommendedFriendUserDTO bothDto = result.stream().filter(r -> r.getId().equals(both.getId())).findFirst().orElseThrow();
+        RecommendedFriendUserDTO oneDto = result.stream().filter(r -> r.getId().equals(onlyOne.getId())).findFirst().orElseThrow();
+        assertEquals(4, bothDto.getMutualFriendCount());
+        assertEquals(3, bothDto.getMutualFriends().size());
+        assertEquals(1, oneDto.getMutualFriendCount());
+        assertEquals(List.of(myFriends.get(0).getId()), oneDto.getMutualFriends().stream().map(MinimalFriendDTO::getId).toList());
+        assertEquals("friend0", oneDto.getMutualFriends().get(0).getUsername());
+        // friend0 is in both previews but must be loaded only once
+        verify(friendshipQueryService, times(1)).getUserEntityById(myFriends.get(0).getId());
+    }
+
+    @Test
+    void getRecommendedFriendsBySearch_ShouldCarryMutualFriendsPreviewIntoSearchResults() {
+        UUID userId = UUID.randomUUID();
+        UUID candidateId = UUID.randomUUID();
+        MinimalFriendDTO mutual = new MinimalFriendDTO(UUID.randomUUID(), "priya", "Priya Shah", "pic.jpg");
+        RecommendedFriendUserDTO candidate = new RecommendedFriendUserDTO(candidateId, "Maya Chen", "maya@example.com", "maya", "bio", null, 1, 0,
+                UserRelationshipType.RECOMMENDED_FRIEND, null, List.of(mutual));
+        UserSearchService spy = spy(userSearchService);
+        when(userService.getLimitedRecommendedFriendsForUserId(userId)).thenReturn(List.of(candidate));
+        when(userService.getFullFriendUsersByUserId(userId)).thenReturn(List.of());
+
+        SearchedUserResult res = spy.getRecommendedFriendsBySearch(userId, "");
+
+        assertEquals(1, res.getUsers().size());
+        assertEquals(List.of(mutual), res.getUsers().get(0).getMutualFriends());
+        // other relationship types default to an empty list
+        assertTrue(new com.danielagapov.spawn.user.api.dto.SearchResultUserDTO(null, UserRelationshipType.FRIEND, null, null).getMutualFriends().isEmpty());
     }
 }

@@ -513,4 +513,53 @@ class UserControllerTests {
 
         verify(userService, never()).updateProfilePicture(any(), any());
     }
+
+    // MARK: - Mutual friends list
+
+    @Test
+    void getMutualFriends_returnsTheListForTheSignedInUser() throws Exception {
+        com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO mutual =
+                new com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO(friendId1, "priya", "Priya Shah", "pic.jpg");
+        List<com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO> mutuals = List.of(mutual);
+        when(authenticatedUserProvider.getCurrentUserId()).thenReturn(Optional.of(userId));
+        when(userService.getMutualFriends(userId, friendId2)).thenReturn(mutuals);
+        when(blockedUserService.filterOutBlockedUsers(mutuals, userId)).thenReturn(mutuals);
+
+        mockMvc.perform(get("/api/v1/users/{userId}/mutual-friends/{otherUserId}", userId, friendId2))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(friendId1.toString()))
+                .andExpect(jsonPath("$[0].username").value("priya"))
+                .andExpect(jsonPath("$[0].name").value("Priya Shah"))
+                .andExpect(jsonPath("$[0].profilePicture").value("pic.jpg"));
+    }
+
+    @Test
+    void getMutualFriends_rejectsUnauthenticatedRequests() throws Exception {
+        when(authenticatedUserProvider.getCurrentUserId()).thenReturn(Optional.empty());
+
+        mockMvc.perform(get("/api/v1/users/{userId}/mutual-friends/{otherUserId}", userId, friendId2))
+                .andExpect(status().isUnauthorized());
+
+        verify(userService, never()).getMutualFriends(any(), any());
+    }
+
+    @Test
+    void getMutualFriends_forbidsAskingOnBehalfOfSomeoneElse() throws Exception {
+        when(authenticatedUserProvider.getCurrentUserId()).thenReturn(Optional.of(friendId1));
+
+        mockMvc.perform(get("/api/v1/users/{userId}/mutual-friends/{otherUserId}", userId, friendId2))
+                .andExpect(status().isForbidden());
+
+        verify(userService, never()).getMutualFriends(any(), any());
+    }
+
+    @Test
+    void getMutualFriends_returnsNotFoundForUnknownUsers() throws Exception {
+        when(authenticatedUserProvider.getCurrentUserId()).thenReturn(Optional.of(userId));
+        when(userService.getMutualFriends(userId, friendId2)).thenThrow(new BaseNotFoundException(EntityType.User, friendId2));
+
+        mockMvc.perform(get("/api/v1/users/{userId}/mutual-friends/{otherUserId}", userId, friendId2))
+                .andExpect(status().isNotFound());
+    }
 }

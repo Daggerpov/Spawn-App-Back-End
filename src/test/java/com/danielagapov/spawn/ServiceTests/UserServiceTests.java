@@ -467,4 +467,18 @@ public class UserServiceTests {
         user.setStatus(UserStatus.ACTIVE);
         return user;
     }
+
+    @Test
+    void getMutualFriends_ShouldMapMutualFriendsToMinimalDTOs() {
+        UUID userId1 = UUID.randomUUID();
+        UUID userId2 = UUID.randomUUID();
+        com.danielagapov.spawn.user.internal.domain.User mutual = createUser(UUID.randomUUID(), "mutual", "mutual@example.com");
+        when(friendshipQueryService.getMutualFriends(userId1, userId2)).thenReturn(List.of(mutual));
+
+        List<com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO> result = userService.getMutualFriends(userId1, userId2);
+
+        assertEquals(1, result.size());
+        assertEquals(mutual.getId(), result.get(0).getId());
+        assertEquals("mutual", result.get(0).getUsername());
+    }
 }

@@ -11,6 +11,7 @@ import com.danielagapov.spawn.shared.util.UserRelationshipType;
 import com.danielagapov.spawn.shared.util.UserStatus;
 import com.danielagapov.spawn.shared.exceptions.Logger.ILogger;
 import com.danielagapov.spawn.shared.util.FriendUserMapper;
+import com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO;
 import com.danielagapov.spawn.shared.util.ProfilePictureOrdering;
 import com.danielagapov.spawn.shared.util.UserMapper;
 import com.danielagapov.spawn.user.internal.domain.User;
@@ -31,6 +32,7 @@ import java.util.stream.Collectors;
 
 @Service
 public class UserSearchService implements IUserSearchService {
+    private static final int MUTUAL_FRIENDS_PREVIEW_LIMIT = 3;
     /*
      * RECOMMENDED FRIENDS ALGORITHM CONFIGURATION
      * 
@@ -187,7 +189,8 @@ public class UserSearchService implements IUserSearchService {
                     baseUser,
                     UserRelationshipType.RECOMMENDED_FRIEND,
                     recommended.getMutualFriendCount(),
-                    null
+                    null,
+                    recommended.getMutualFriends()
                 ));
             }
 
@@ -303,13 +306,22 @@ public class UserSearchService implements IUserSearchService {
         Set<UUID> excludedUserIds = getExcludedUserIds(userId);
 
         // Collect friends of friends (excluding already existing friends, sent/received requests, and self)
-        Map<UUID, Integer> mutualFriendCounts = getMutualFriendCounts(requestingUserFriendIds, excludedUserIds);
+        // (also records WHO the mutual friends are, in the same walk)
+        Map<UUID, List<UUID>> mutualFriendIdsByCandidate = getMutualFriendIds(requestingUserFriendIds, excludedUserIds);
+
+        // Per-call cache so a friend shared by many candidates is only loaded once
+        Map<UUID, MinimalFriendDTO> mutualFriendCache = new HashMap<>();
 
         // Map mutual friends to RecommendedFriendUserDTO with enhanced scoring
-        return mutualFriendCounts.entrySet().stream()
+        return mutualFriendIdsByCandidate.entrySet().stream()
                 .map(entry -> {
                     UUID potentialFriendId = entry.getKey();
-                    int mutualFriendCount = entry.getValue();
+                    int mutualFriendCount = entry.getValue().size();
+                    List<MinimalFriendDTO> mutualFriendsPreview = entry.getValue().stream()
+                            .limit(MUTUAL_FRIENDS_PREVIEW_LIMIT)
+                            .map(friendId -> mutualFriendCache.computeIfAbsent(friendId, id ->
+                                    UserMapper.toMinimalFriendDTO(friendshipQueryService.getUserEntityById(id))))
+                            .collect(Collectors.toList());
                     
                     // Calculate shared activities count for this potential friend
                     int sharedActivitiesCount = getSharedActivitiesCount(userId, potentialFriendId);
@@ -319,7 +331,7 @@ public class UserSearchService implements IUserSearchService {
                     UUID pendingFriendRequestId = getPendingFriendRequestId(userId, potentialFriendId, relationshipStatus);
                     
                     User user = friendshipQueryService.getUserEntityById(potentialFriendId);
-                    return FriendUserMapper.toDTO(user, mutualFriendCount, sharedActivitiesCount, relationshipStatus, pendingFriendRequestId);
+                    return FriendUserMapper.toDTO(user, mutualFriendCount, sharedActivitiesCount, relationshipStatus, pendingFriendRequestId, mutualFriendsPreview);
                 })
                 // Highest composite score first: (mutualFriends * 3) + (sharedActivities * 2).
                 // On a tie, people with their own profile picture go first (#211).
@@ -358,18 +370,18 @@ public class UserSearchService implements IUserSearchService {
         return recommendedFriends;
     }
 
-    private Map<UUID, Integer> getMutualFriendCounts(List<UUID> requestingUserFriendIds, Set<UUID> excludedUserIds) {
-        Map<UUID, Integer> mutualFriendCounts = new HashMap<>();
+    private Map<UUID, List<UUID>> getMutualFriendIds(List<UUID> requestingUserFriendIds, Set<UUID> excludedUserIds) {
+        Map<UUID, List<UUID>> mutualFriendIds = new HashMap<>();
         for (UUID friendId : requestingUserFriendIds) {
             List<UUID> friendOfFriendIds = friendshipQueryService.getFriendUserIdsByUserId(friendId);
 
             for (UUID friendOfFriendId : friendOfFriendIds) {
                 if (!excludedUserIds.contains(friendOfFriendId)) {
-                    mutualFriendCounts.merge(friendOfFriendId, 1, Integer::sum);
+                    mutualFriendIds.computeIfAbsent(friendOfFriendId, k -> new ArrayList<>()).add(friendId);
                 }
             }
         }
-        return mutualFriendCounts;
+        return mutualFriendIds;
     }
 
     /*

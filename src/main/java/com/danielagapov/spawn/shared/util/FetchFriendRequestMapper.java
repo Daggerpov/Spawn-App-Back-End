@@ -11,6 +11,11 @@ public final class FetchFriendRequestMapper {
         return new FetchFriendRequestDTO(friendRequest.getId(), UserMapper.toDTO(sender), mutualFriendCount);
     }
     
+    public static FetchFriendRequestDTO toDTO(FriendRequest friendRequest, int mutualFriendCount, java.util.List<com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO> mutualFriends) {
+        User sender = friendRequest.getSender();
+        return new FetchFriendRequestDTO(friendRequest.getId(), UserMapper.toDTO(sender), mutualFriendCount, mutualFriends);
+    }
+
     public static FetchSentFriendRequestDTO toSentDTO(FriendRequest friendRequest) {
         User receiver = friendRequest.getReceiver();
         return new FetchSentFriendRequestDTO(friendRequest.getId(), UserMapper.toDTO(receiver));

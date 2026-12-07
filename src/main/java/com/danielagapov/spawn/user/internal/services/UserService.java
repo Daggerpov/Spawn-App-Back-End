@@ -447,6 +447,11 @@ public class UserService implements IUserService {
     }
 
     @Override
+    public List<MinimalFriendDTO> getMutualFriends(UUID userId1, UUID userId2) {
+        return UserMapper.toMinimalFriendDTOList(friendshipQueryService.getMutualFriends(userId1, userId2));
+    }
+
+    @Override
     public BaseUserDTO getBaseUserById(UUID id) {
         try {
             User user = repository.findById(id)

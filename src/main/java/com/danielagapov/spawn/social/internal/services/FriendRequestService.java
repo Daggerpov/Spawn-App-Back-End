@@ -32,6 +32,8 @@ import java.util.UUID;
 
 @Service
 public class FriendRequestService implements IFriendRequestService {
+    private static final int MUTUAL_FRIENDS_PREVIEW_LIMIT = 3;
+
     private final IFriendRequestsRepository repository;
     private final IUserQueryService userQueryService;
     private final IBlockedUserService blockedUserService;
@@ -171,7 +173,8 @@ public class FriendRequestService implements IFriendRequestService {
             List<FetchFriendRequestDTO> result = validFriendRequests.stream()
                     .map(fr -> {
                         FetchFriendRequestDTO dto = FetchFriendRequestMapper.toDTO(fr,
-                        userQueryService.getMutualFriendCount(id, fr.getSender().getId()));
+                        userQueryService.getMutualFriendCount(id, fr.getSender().getId()),
+                        userQueryService.getMutualFriendsPreview(id, fr.getSender().getId(), MUTUAL_FRIENDS_PREVIEW_LIMIT));
                         logger.info("Debug: Created DTO with ID=" + dto.getId() + " from friend request ID=" + fr.getId() + 
                                   ". DTO senderUser ID=" + (dto.getSenderUser() != null ? dto.getSenderUser().getId() : "null"));
                         
@@ -340,7 +343,8 @@ public class FriendRequestService implements IFriendRequestService {
                 fullFriendRequests.add(new FetchFriendRequestDTO(
                         friendRequest.getId(),
                         UserMapper.toDTO(sender),
-                        mutualFriendCount
+                        mutualFriendCount,
+                        userQueryService.getMutualFriendsPreview(receiverId, senderId, MUTUAL_FRIENDS_PREVIEW_LIMIT)
                 ));
             }
 
