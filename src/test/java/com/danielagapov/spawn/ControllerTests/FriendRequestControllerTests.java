@@ -1,5 +1,6 @@
 package com.danielagapov.spawn.ControllerTests;
 
+import com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO;
 import com.danielagapov.spawn.social.api.FriendRequestController;
 import com.danielagapov.spawn.social.api.dto.CreateFriendRequestDTO;
 import com.danielagapov.spawn.social.api.dto.FetchFriendRequestDTO;
@@ -589,5 +590,24 @@ class FriendRequestControllerTests {
         
         verify(logger).info(contains("Processing friend request action: reject"));
         verify(logger).info(contains("Successfully rejected friend request: " + friendRequestId));
+    }
+
+    @Test
+    void getIncomingFriendRequestsByUserId_ShouldSerializeMutualFriends() throws Exception {
+        UUID mutualId = UUID.randomUUID();
+        FetchFriendRequestDTO withMutuals = new FetchFriendRequestDTO(friendRequestId, senderUserDTO, 1,
+                List.of(new MinimalFriendDTO(mutualId, "priya", "Priya Shah", "pic.jpg")));
+        List<FetchFriendRequestDTO> incoming = List.of(withMutuals);
+        when(friendRequestService.getIncomingFetchFriendRequestsByUserId(receiverId)).thenReturn(incoming);
+        when(blockedUserService.filterOutBlockedUsers(incoming, receiverId)).thenReturn(incoming);
+
+        mockMvc.perform(get("/api/v1/friend-requests/incoming/{userId}", receiverId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].mutualFriendCount").value(1))
+                .andExpect(jsonPath("$[0].mutualFriends.length()").value(1))
+                .andExpect(jsonPath("$[0].mutualFriends[0].id").value(mutualId.toString()))
+                .andExpect(jsonPath("$[0].mutualFriends[0].username").value("priya"))
+                .andExpect(jsonPath("$[0].mutualFriends[0].name").value("Priya Shah"))
+                .andExpect(jsonPath("$[0].mutualFriends[0].profilePicture").value("pic.jpg"));
     }
 }

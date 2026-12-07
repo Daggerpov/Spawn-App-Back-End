@@ -47,4 +47,10 @@ public final class FriendUserMapper {
                 pendingFriendRequestId
         );
     }
+
+    public static RecommendedFriendUserDTO toDTO(User user, int mutualCount, int sharedActivitiesCount, UserRelationshipType relationshipStatus, UUID pendingFriendRequestId, java.util.List<com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO> mutualFriends) {
+        RecommendedFriendUserDTO dto = toDTO(user, mutualCount, sharedActivitiesCount, relationshipStatus, pendingFriendRequestId);
+        dto.setMutualFriends(mutualFriends);
+        return dto;
+    }
 }

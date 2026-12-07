@@ -1,5 +1,6 @@
 package com.danielagapov.spawn.ServiceTests;
 
+import com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO;
 import com.danielagapov.spawn.social.api.dto.CreateFriendRequestDTO;
 import com.danielagapov.spawn.social.api.dto.FetchFriendRequestDTO;
 import com.danielagapov.spawn.shared.exceptions.Base.BaseNotFoundException;
@@ -508,5 +509,19 @@ class FriendRequestServiceTests {
         assertFalse(friendRequestService.removeFriend(userId, otherId));
 
         verify(blockedUserService, never()).removeFriendshipBetweenUsers(any(), any());
+    }
+
+    @Test
+    void getIncomingFetchFriendRequestsByUserId_ShouldIncludeMutualFriendsPreview() {
+        MinimalFriendDTO mutual = new MinimalFriendDTO(UUID.randomUUID(), "priya", "Priya Shah", "pic.jpg");
+        when(repository.findByReceiverId(receiverId)).thenReturn(List.of(friendRequest));
+        when(userQueryService.getMutualFriendCount(receiverId, senderId)).thenReturn(1);
+        when(userQueryService.getMutualFriendsPreview(receiverId, senderId, 3)).thenReturn(List.of(mutual));
+
+        List<FetchFriendRequestDTO> requests = friendRequestService.getIncomingFetchFriendRequestsByUserId(receiverId);
+
+        assertEquals(1, requests.size());
+        assertEquals(1, requests.get(0).getMutualFriendCount());
+        assertEquals(List.of(mutual), requests.get(0).getMutualFriends());
     }
 }

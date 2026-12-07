@@ -32,6 +32,7 @@ public class UserQueryService implements IUserQueryService {
     private final ConcurrentHashMap<UUID, CompletableFuture<UserData>> pendingUserQueries = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, CompletableFuture<Boolean>> pendingFriendCheckQueries = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, CompletableFuture<Integer>> pendingMutualCountQueries = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, CompletableFuture<java.util.List<com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO>>> pendingMutualPreviewQueries = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, CompletableFuture<Boolean>> pendingSaveFriendQueries = new ConcurrentHashMap<>();
     
     public UserQueryService(
@@ -130,6 +131,29 @@ public class UserQueryService implements IUserQueryService {
     }
     
     /**
+     * Get a preview of the mutual friends between two users via event query.
+     */
+    public java.util.List<com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO> getMutualFriendsPreview(UUID userAId, UUID userBId, int limit) {
+        UUID requestId = UUID.randomUUID();
+        CompletableFuture<java.util.List<com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO>> future = new CompletableFuture<>();
+
+        pendingMutualPreviewQueries.put(requestId, future);
+
+        try {
+            eventPublisher.publishEvent(new GetMutualFriendsPreviewQuery(userAId, userBId, limit, requestId));
+            return future.get(QUERY_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            logger.warn("Timeout getting mutual friends preview between " + userAId + " and " + userBId);
+            return java.util.List.of();
+        } catch (Exception e) {
+            logger.error("Error getting mutual friends preview: " + e.getMessage());
+            return java.util.List.of();
+        } finally {
+            pendingMutualPreviewQueries.remove(requestId);
+        }
+    }
+
+    /**
      * Save a friendship between two users via event command.
      */
     public boolean saveFriendToUser(UUID userAId, UUID userBId) {
@@ -209,6 +233,17 @@ public class UserQueryService implements IUserQueryService {
         }
     }
     
+    /**
+     * Handle response for mutual friends preview query.
+     */
+    @EventListener
+    public void handleMutualFriendsPreviewResponse(MutualFriendsPreviewResponse response) {
+        CompletableFuture<java.util.List<com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO>> future = pendingMutualPreviewQueries.get(response.requestId());
+        if (future != null) {
+            future.complete(response.mutualFriends());
+        }
+    }
+
     /**
      * Handle response for save friend command.
      */

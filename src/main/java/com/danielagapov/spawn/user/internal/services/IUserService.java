@@ -232,6 +232,12 @@ public interface IUserService {
     int getMutualFriendCount(UUID receiverId, UUID id);
 
     /**
+     * Returns the mutual friends between two users as minimal DTOs, sorted by name then username.
+     * Throws BaseNotFoundException if either user does not exist.
+     */
+    List<MinimalFriendDTO> getMutualFriends(UUID userId1, UUID userId2);
+
+    /**
      * Retrieves a user as a BaseUserDTO by their unique identifier.
      *
      * @param id the unique identifier of the user

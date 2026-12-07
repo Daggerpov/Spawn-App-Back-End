@@ -15,7 +15,10 @@ import org.springframework.stereotype.Service;
 
 import com.danielagapov.spawn.shared.util.ProfilePictureOrdering;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -176,6 +179,31 @@ public class UserFriendshipQueryService implements IUserFriendshipQueryService {
         }
     }
     
+    @Override
+    public List<User> getMutualFriends(UUID userId1, UUID userId2) {
+        try {
+            if (!userRepository.existsById(userId1)) throw new BaseNotFoundException(EntityType.User, userId1);
+            if (!userRepository.existsById(userId2)) throw new BaseNotFoundException(EntityType.User, userId2);
+            Set<UUID> mutualIds = new HashSet<>(getFriendUserIdsByUserId(userId1));
+            mutualIds.retainAll(new HashSet<>(getFriendUserIdsByUserId(userId2)));
+            mutualIds.remove(userId1);
+            mutualIds.remove(userId2);
+            if (mutualIds.isEmpty()) {
+                return List.of();
+            }
+            return userRepository.findAllById(mutualIds).stream()
+                    .filter(u -> !adminUsername.equals(u.getUsername()))
+                    .sorted(Comparator.comparing((User u) -> u.getName() == null ? "" : u.getName().toLowerCase())
+                            .thenComparing(u -> u.getUsername() == null ? "" : u.getUsername().toLowerCase()))
+                    .collect(Collectors.toList());
+        } catch (BaseNotFoundException e) {
+            throw e;
+        } catch (Exception e) {
+            logger.error("Error retrieving mutual friends: " + e.getMessage());
+            throw e;
+        }
+    }
+
     @Override
     public User getUserEntityById(UUID userId) {
         try {

@@ -73,6 +73,12 @@ public interface IUserFriendshipQueryService {
      * @return the number of mutual friends between the users
      */
     int getMutualFriendCount(UUID userId1, UUID userId2);
+
+    /**
+     * Returns the users who are friends with both given users, sorted by name then username.
+     * Admin accounts are left out. Throws BaseNotFoundException if either user does not exist.
+     */
+    List<User> getMutualFriends(UUID userId1, UUID userId2);
     
     /**
      * Retrieves a user entity by their unique identifier.

@@ -37,6 +37,12 @@ public interface IUserQueryService {
      * @return Count of mutual friends
      */
     int getMutualFriendCount(UUID userAId, UUID userBId);
+
+    /**
+     * Get a preview (at most `limit`) of the mutual friends between two users via event query.
+     * Returns an empty list on timeout or error.
+     */
+    java.util.List<com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO> getMutualFriendsPreview(UUID userAId, UUID userBId, int limit);
     
     /**
      * Save a friendship between two users via event command.

@@ -80,6 +80,24 @@ public class UserEventListener {
     }
     
     /**
+     * Handle query for a preview of the mutual friends.
+     * Responds to UserQueryService in the Social module.
+     */
+    @EventListener
+    public void handleGetMutualFriendsPreviewQuery(GetMutualFriendsPreviewQuery query) {
+        try {
+            java.util.List<com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO> mutualFriends =
+                    userService.getMutualFriends(query.userAId(), query.userBId()).stream()
+                            .limit(Math.max(query.limit(), 0))
+                            .toList();
+            eventPublisher.publishEvent(new MutualFriendsPreviewResponse(query.requestId(), mutualFriends));
+        } catch (Exception e) {
+            logger.error("Error handling GetMutualFriendsPreviewQuery: " + e.getMessage());
+            eventPublisher.publishEvent(new MutualFriendsPreviewResponse(query.requestId(), java.util.List.of()));
+        }
+    }
+
+    /**
      * Handle query for mutual friend count.
      * Responds to UserQueryService in the Social module.
      */

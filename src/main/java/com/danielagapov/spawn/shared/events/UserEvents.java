@@ -88,6 +88,26 @@ public final class UserEvents {
         UUID requestId,  // Correlation ID to match with query
         int count
     ) {}
+
+    /**
+     * Query event to get a preview (first `limit`) of the mutual friends between two users.
+     * Published by Social module, consumed by User module.
+     */
+    public record GetMutualFriendsPreviewQuery(
+        UUID userAId,
+        UUID userBId,
+        int limit,
+        UUID requestId  // Correlation ID for async response matching
+    ) {}
+
+    /**
+     * Response event containing the mutual friends preview.
+     * Published by User module in response to GetMutualFriendsPreviewQuery.
+     */
+    public record MutualFriendsPreviewResponse(
+        UUID requestId,  // Correlation ID to match with query
+        java.util.List<com.danielagapov.spawn.user.api.dto.FriendUser.MinimalFriendDTO> mutualFriends
+    ) {}
     
     // ========== Save Friend Events ==========
     
