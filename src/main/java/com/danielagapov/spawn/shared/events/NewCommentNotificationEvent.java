@@ -22,6 +22,9 @@ public class NewCommentNotificationEvent extends NotificationEvent {
     private final ChatMessageDTO messageDTO;
     private final List<UUID> participantIds;
 
+    /** Longest comment text shown in a push notification before it is cut off with an ellipsis. */
+    static final int MAX_PREVIEW_LENGTH = 100;
+
     /**
      * Create a notification event for a new comment.
      * 
@@ -67,7 +70,7 @@ public class NewCommentNotificationEvent extends NotificationEvent {
             // Creator gets special message
             if (getTargetUserIds().indexOf(creatorId) == 0) {
                 setTitle("New Comment");
-                setMessage(senderUsername + " commented on " + activityTitle + ": " + messageDTO.getContent());
+                setMessage(buildMessage());
             }
         }
 
@@ -80,9 +83,30 @@ public class NewCommentNotificationEvent extends NotificationEvent {
                 // If this is first user (no creator was added), set participant message
                 if (getTargetUserIds().size() == 1) {
                     setTitle("New Comment on Activity");
-                    setMessage(senderUsername + " commented on an activity you're participating in: " + activityTitle);
+                    setMessage(buildMessage());
                 }
             }
         }
+    }
+
+    /** "<sender> commented on <activity>: <comment preview>" (just the first part when the comment has no text). */
+    private String buildMessage() {
+        String preview = previewOf(messageDTO.getContent());
+        String message = senderUsername + " commented on " + activityTitle;
+        return preview.isEmpty() ? message : message + ": " + preview;
+    }
+
+    /**
+     * Comment text for a push notification: whitespace and line breaks collapsed to single spaces,
+     * cut to {@link #MAX_PREVIEW_LENGTH} characters with a trailing ellipsis when longer.
+     */
+    public static String previewOf(String content) {
+        if (content == null) return "";
+        String text = content.trim().replaceAll("\\s+", " ");
+        if (text.length() <= MAX_PREVIEW_LENGTH) return text;
+        // Don't split a surrogate pair (emoji) in half
+        int end = MAX_PREVIEW_LENGTH;
+        if (Character.isHighSurrogate(text.charAt(end - 1))) end--;
+        return text.substring(0, end).stripTrailing() + "\u2026";
     }
 } 
