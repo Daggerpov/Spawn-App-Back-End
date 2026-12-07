@@ -28,7 +28,6 @@ public class BetaAccessSignUpService implements IBetaAccessSignUpService {
     private final List<String> notificationEmails = Arrays.asList(
             "spawnappmarketing@gmail.com",
             "danielagapov1@gmail.com",
-            "shane.mander31@gmail.com",
             "danieluhlee@gmail.com"
     );
 
