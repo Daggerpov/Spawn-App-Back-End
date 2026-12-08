@@ -6,6 +6,8 @@ import com.danielagapov.spawn.shared.util.ShareLinkType;
 import com.danielagapov.spawn.analytics.internal.domain.ShareLink;
 import com.danielagapov.spawn.activity.internal.services.ActivityService;
 import com.danielagapov.spawn.analytics.internal.services.ShareLinkService;
+import com.danielagapov.spawn.user.internal.services.IUserInterestService;
+import com.danielagapov.spawn.user.internal.services.IUserStatsService;
 import com.danielagapov.spawn.user.internal.services.UserService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -34,6 +36,8 @@ public class ShareLinkController {
     private final ActivityService activityService;
     private final UserService userService;
     private final ObjectMapper objectMapper;
+    private final IUserStatsService userStatsService;
+    private final IUserInterestService userInterestService;
     
     /**
      * Generate a share code for an activity
@@ -159,6 +163,30 @@ public class ShareLinkController {
         }
     }
     
+    /**
+     * Public extras for a shared profile, used by getspawn.com's link previews: the
+     * profile's activity stats (spawns made/joined, people met) and interests.
+     * @param shareCode The profile share code
+     * @return {"stats": {...}, "interests": [...]}
+     */
+    @GetMapping("/profile/{shareCode}/highlights")
+    public ResponseEntity<Map<String, Object>> resolveProfileHighlights(@PathVariable String shareCode) {
+        try {
+            Optional<ShareLink> shareLink = shareLinkService.resolveShareCode(shareCode);
+            if (shareLink.isEmpty() || shareLink.get().getType() != ShareLinkType.PROFILE) {
+                return ResponseEntity.notFound().build();
+            }
+            UUID userId = shareLink.get().getTargetId();
+            Map<String, Object> response = new HashMap<>();
+            response.put("stats", userStatsService.getUserStats(userId));
+            response.put("interests", userInterestService.getUserInterests(userId));
+            return ResponseEntity.ok(response);
+        } catch (Exception e) {
+            log.error("Error resolving profile highlights for share code: {}", shareCode, e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
     /**
      * Check if a share code is valid and get basic info about what it points to
      * @param shareCode The share code to check

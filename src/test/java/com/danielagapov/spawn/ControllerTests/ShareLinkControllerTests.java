@@ -9,6 +9,9 @@ import com.danielagapov.spawn.chat.api.dto.FullActivityChatMessageDTO;
 import com.danielagapov.spawn.shared.util.ShareLinkType;
 import com.danielagapov.spawn.user.api.dto.BaseUserDTO;
 import com.danielagapov.spawn.user.api.dto.UserDTO;
+import com.danielagapov.spawn.user.api.dto.Profile.UserStatsDTO;
+import com.danielagapov.spawn.user.internal.services.IUserInterestService;
+import com.danielagapov.spawn.user.internal.services.IUserStatsService;
 import com.danielagapov.spawn.user.internal.services.UserService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -18,6 +21,7 @@ import org.springframework.http.ResponseEntity;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -33,6 +37,8 @@ class ShareLinkControllerTests {
     private ShareLinkService shareLinkService;
     private ActivityService activityService;
     private UserService userService;
+    private IUserStatsService userStatsService;
+    private IUserInterestService userInterestService;
     private ShareLinkController controller;
 
     @BeforeEach
@@ -40,8 +46,10 @@ class ShareLinkControllerTests {
         shareLinkService = mock(ShareLinkService.class);
         activityService = mock(ActivityService.class);
         userService = mock(UserService.class);
+        userStatsService = mock(IUserStatsService.class);
+        userInterestService = mock(IUserInterestService.class);
         controller = new ShareLinkController(shareLinkService, activityService, userService,
-                new ObjectMapper().findAndRegisterModules());
+                new ObjectMapper().findAndRegisterModules(), userStatsService, userInterestService);
     }
 
     private static ShareLink link(UUID targetId, ShareLinkType type) {
@@ -95,5 +103,28 @@ class ShareLinkControllerTests {
         assertEquals(userId, body.getId());
         assertEquals("rose", body.getUsername());
         assertNull(body.getEmail());
+    }
+
+    @Test
+    void profileHighlightsReturnStatsAndInterests() {
+        UUID userId = UUID.randomUUID();
+        UserStatsDTO stats = new UserStatsDTO(12, 4, 9);
+        when(shareLinkService.resolveShareCode("gentle-rose")).thenReturn(Optional.of(link(userId, ShareLinkType.PROFILE)));
+        when(userStatsService.getUserStats(userId)).thenReturn(stats);
+        when(userInterestService.getUserInterests(userId)).thenReturn(List.of("Hiking", "Board games"));
+
+        ResponseEntity<Map<String, Object>> response = controller.resolveProfileHighlights("gentle-rose");
+
+        assertEquals(200, response.getStatusCode().value());
+        assertNotNull(response.getBody());
+        assertEquals(stats, response.getBody().get("stats"));
+        assertEquals(List.of("Hiking", "Board games"), response.getBody().get("interests"));
+    }
+
+    @Test
+    void profileHighlightsRejectActivityCodes() {
+        when(shareLinkService.resolveShareCode("gentle-rose")).thenReturn(Optional.of(link(UUID.randomUUID(), ShareLinkType.ACTIVITY)));
+
+        assertEquals(404, controller.resolveProfileHighlights("gentle-rose").getStatusCode().value());
     }
 }
