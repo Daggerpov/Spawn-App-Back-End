@@ -3,7 +3,6 @@ package com.danielagapov.spawn.analytics.internal.services;
 import com.danielagapov.spawn.shared.util.ShareLinkType;
 import com.danielagapov.spawn.analytics.internal.domain.ShareLink;
 import com.danielagapov.spawn.analytics.internal.repositories.ShareLinkRepository;
-import com.danielagapov.spawn.activity.internal.services.ActivityExpirationService;
 import com.danielagapov.spawn.shared.util.ShareCodeGenerator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,7 +24,6 @@ public class ShareLinkService {
     
     private final ShareLinkRepository shareLinkRepository;
     private final ShareCodeGenerator shareCodeGenerator;
-    private final ActivityExpirationService expirationService;
     
     private static final int MAX_GENERATION_RETRIES = 10;
     
@@ -39,11 +37,9 @@ public class ShareLinkService {
      */
     @Transactional
     public String generateActivityShareLink(UUID activityId, java.time.OffsetDateTime startTime, java.time.OffsetDateTime endTime, Instant createdAt) {
-        Instant shareExpiration = null;
-        if (expirationService.calculateShareLinkExpiration(startTime, endTime, createdAt) != null) {
-            shareExpiration = expirationService.calculateShareLinkExpiration(startTime, endTime, createdAt).toInstant();
-        }
-        return generateShareLink(activityId, ShareLinkType.ACTIVITY, shareExpiration);
+        // Activity links never expire: once the activity ends, the link still opens an "ended" page
+        // with the host and the download links instead of a dead end.
+        return generateShareLink(activityId, ShareLinkType.ACTIVITY, null);
     }
     
     /**
@@ -65,10 +61,9 @@ public class ShareLinkService {
      */
     @Transactional
     public String generateShareLink(UUID targetId, ShareLinkType type, Instant expiresAt) {
-        // First, check if a valid link already exists
+        // Reuse the target's existing link so the same activity or profile always shares one URL
         Optional<ShareLink> existingLink = shareLinkRepository.findByTargetIdAndType(targetId, type)
             .stream()
-            .filter(link -> !link.isExpired())
             .findFirst();
             
         if (existingLink.isPresent()) {
@@ -94,11 +89,12 @@ public class ShareLinkService {
     /**
      * Resolve a share code to its target ID and type
      * @param shareCode The share code to resolve
-     * @return Optional containing the ShareLink if found and not expired
+     * @return Optional containing the ShareLink if found
      */
     @Transactional(readOnly = true)
     public Optional<ShareLink> resolveShareCode(String shareCode) {
-        return shareLinkRepository.findActiveByShareCode(shareCode, Instant.now());
+        // Ignore expiresAt: older activity links were given one, and they should keep working.
+        return shareLinkRepository.findByShareCode(shareCode);
     }
     
     /**
@@ -112,17 +108,5 @@ public class ShareLinkService {
         log.info("Deleted share links for {} with ID: {}", type, targetId);
     }
     
-    /**
-     * Clean up expired share links
-     * @return Number of expired links deleted
-     */
-    @Transactional
-    public int cleanupExpiredLinks() {
-        int deletedCount = shareLinkRepository.deleteExpiredLinks(Instant.now());
-        if (deletedCount > 0) {
-            log.info("Cleaned up {} expired share links", deletedCount);
-        }
-        return deletedCount;
-    }
     
 } 
