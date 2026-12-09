@@ -25,6 +25,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.danielagapov.spawn.shared.exceptions.Base.BaseNotFoundException;
+import com.danielagapov.spawn.shared.util.EntityType;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -126,5 +128,61 @@ class ShareLinkControllerTests {
         when(shareLinkService.resolveShareCode("gentle-rose")).thenReturn(Optional.of(link(UUID.randomUUID(), ShareLinkType.ACTIVITY)));
 
         assertEquals(404, controller.resolveProfileHighlights("gentle-rose").getStatusCode().value());
+    }
+
+    @Test
+    void endedActivityStillResolvesWithTheHostsProfileCode() {
+        UUID activityId = UUID.randomUUID();
+        BaseUserDTO creator = user("creator");
+        FullFeedActivityDTO activity = new FullFeedActivityDTO(activityId, "Pickup soccer", null, null, null, null,
+                null, "⚽", null, creator, List.of(), List.of(), List.of(), null, false, Instant.now(), true, null);
+        when(shareLinkService.resolveShareCode("gentle-rose")).thenReturn(Optional.of(link(activityId, ShareLinkType.ACTIVITY)));
+        when(activityService.getFullActivityById(eq(activityId), any())).thenReturn(activity);
+        when(shareLinkService.generateProfileShareLink(creator.getId())).thenReturn("happy-fox");
+
+        JsonNode body = controller.resolveActivityShareCode("gentle-rose").getBody();
+
+        assertNotNull(body);
+        assertTrue(body.get("isExpired").asBoolean());
+        assertEquals("happy-fox", body.get("creatorProfileShareCode").asText());
+    }
+
+    @Test
+    void deletedActivityIsNotFoundNotAServerError() {
+        UUID activityId = UUID.randomUUID();
+        when(shareLinkService.resolveShareCode("gentle-rose")).thenReturn(Optional.of(link(activityId, ShareLinkType.ACTIVITY)));
+        when(activityService.getFullActivityById(eq(activityId), any()))
+                .thenThrow(new BaseNotFoundException(EntityType.Activity, activityId));
+
+        assertEquals(404, controller.resolveActivityShareCode("gentle-rose").getStatusCode().value());
+    }
+
+    @Test
+    void profileResolvesFromARawUuid() {
+        UUID userId = UUID.randomUUID();
+        UserDTO user = new UserDTO(userId, List.of(), "rose", null, "Rose", "", "rose@example.com", true);
+        when(shareLinkService.resolveShareCode(userId.toString())).thenReturn(Optional.empty());
+        when(userService.getUserById(userId)).thenReturn(user);
+
+        BaseUserDTO body = controller.resolveProfileShareCode(userId.toString()).getBody();
+
+        assertNotNull(body);
+        assertEquals("rose", body.getUsername());
+        assertNull(body.getEmail());
+    }
+
+    @Test
+    void unknownCodeIsNotFound() {
+        when(shareLinkService.resolveShareCode("no-such-code")).thenReturn(Optional.empty());
+
+        assertEquals(404, controller.resolveActivityShareCode("no-such-code").getStatusCode().value());
+        assertEquals(404, controller.resolveProfileShareCode("no-such-code").getStatusCode().value());
+    }
+
+    @Test
+    void profileCodeIsNotAnActivity() {
+        when(shareLinkService.resolveShareCode("gentle-rose")).thenReturn(Optional.of(link(UUID.randomUUID(), ShareLinkType.PROFILE)));
+
+        assertEquals(404, controller.resolveActivityShareCode("gentle-rose").getStatusCode().value());
     }
 }

@@ -2,6 +2,7 @@ package com.danielagapov.spawn.analytics.api;
 
 import com.danielagapov.spawn.activity.api.dto.FullFeedActivityDTO;
 import com.danielagapov.spawn.user.api.dto.BaseUserDTO;
+import com.danielagapov.spawn.shared.exceptions.Base.BaseNotFoundException;
 import com.danielagapov.spawn.shared.util.ShareLinkType;
 import com.danielagapov.spawn.analytics.internal.domain.ShareLink;
 import com.danielagapov.spawn.activity.internal.services.ActivityService;
@@ -100,26 +101,28 @@ public class ShareLinkController {
     @GetMapping("/activity/{shareCode}")
     public ResponseEntity<JsonNode> resolveActivityShareCode(@PathVariable String shareCode) {
         try {
-            Optional<ShareLink> shareLink = shareLinkService.resolveShareCode(shareCode);
-            
-            if (shareLink.isEmpty()) {
+            Optional<UUID> target = resolveTarget(shareCode, ShareLinkType.ACTIVITY);
+            if (target.isEmpty()) {
                 return ResponseEntity.notFound().build();
             }
+            UUID activityId = target.get();
             
-            ShareLink link = shareLink.get();
-            if (link.getType() != ShareLinkType.ACTIVITY) {
-                return ResponseEntity.badRequest().build();
+            // Get the activity details (an ended activity still resolves, with isExpired set)
+            FullFeedActivityDTO activity;
+            try {
+                activity = activityService.getFullActivityById(activityId, null);
+            } catch (BaseNotFoundException e) {
+                activity = null;
             }
-            
-            // Get the activity details
-            FullFeedActivityDTO activity = activityService.getFullActivityById(link.getTargetId(), null);
             if (activity == null) {
                 // Activity was deleted, clean up the share link
-                shareLinkService.deleteShareLinksForTarget(link.getTargetId(), ShareLinkType.ACTIVITY);
+                shareLinkService.deleteShareLinksForTarget(activityId, ShareLinkType.ACTIVITY);
                 return ResponseEntity.notFound().build();
             }
             
-            return ResponseEntity.ok(toPublicActivity(activity));
+            ObjectNode body = toPublicActivity(activity);
+            addCreatorProfileShareCode(body, activity);
+            return ResponseEntity.ok(body);
         } catch (Exception e) {
             log.error("Error resolving activity share code: {}", shareCode, e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
@@ -134,22 +137,22 @@ public class ShareLinkController {
     @GetMapping("/profile/{shareCode}")
     public ResponseEntity<BaseUserDTO> resolveProfileShareCode(@PathVariable String shareCode) {
         try {
-            Optional<ShareLink> shareLink = shareLinkService.resolveShareCode(shareCode);
-            
-            if (shareLink.isEmpty()) {
+            Optional<UUID> target = resolveTarget(shareCode, ShareLinkType.PROFILE);
+            if (target.isEmpty()) {
                 return ResponseEntity.notFound().build();
             }
-            
-            ShareLink link = shareLink.get();
-            if (link.getType() != ShareLinkType.PROFILE) {
-                return ResponseEntity.badRequest().build();
-            }
+            UUID userId = target.get();
             
             // Get the user profile details - need to create a BaseUserDTO from UserDTO
-            com.danielagapov.spawn.user.api.dto.UserDTO user = userService.getUserById(link.getTargetId());
+            com.danielagapov.spawn.user.api.dto.UserDTO user;
+            try {
+                user = userService.getUserById(userId);
+            } catch (BaseNotFoundException e) {
+                user = null;
+            }
             if (user == null) {
                 // User was deleted, clean up the share link
-                shareLinkService.deleteShareLinksForTarget(link.getTargetId(), ShareLinkType.PROFILE);
+                shareLinkService.deleteShareLinksForTarget(userId, ShareLinkType.PROFILE);
                 return ResponseEntity.notFound().build();
             }
             
@@ -172,11 +175,11 @@ public class ShareLinkController {
     @GetMapping("/profile/{shareCode}/highlights")
     public ResponseEntity<Map<String, Object>> resolveProfileHighlights(@PathVariable String shareCode) {
         try {
-            Optional<ShareLink> shareLink = shareLinkService.resolveShareCode(shareCode);
-            if (shareLink.isEmpty() || shareLink.get().getType() != ShareLinkType.PROFILE) {
+            Optional<UUID> target = resolveTarget(shareCode, ShareLinkType.PROFILE);
+            if (target.isEmpty()) {
                 return ResponseEntity.notFound().build();
             }
-            UUID userId = shareLink.get().getTargetId();
+            UUID userId = target.get();
             Map<String, Object> response = new HashMap<>();
             response.put("stats", userStatsService.getUserStats(userId));
             response.put("interests", userInterestService.getUserInterests(userId));
@@ -220,7 +223,7 @@ public class ShareLinkController {
      * activity should see: everyone's email, the invite list and the chat. Works on a JSON copy so a
      * cached DTO is never modified.
      */
-    private JsonNode toPublicActivity(FullFeedActivityDTO activity) {
+    private ObjectNode toPublicActivity(FullFeedActivityDTO activity) {
         ObjectNode node = objectMapper.valueToTree(activity);
         node.remove("chatMessages");
         node.remove("invitedUsers");
@@ -230,6 +233,38 @@ public class ShareLinkController {
             participants.forEach(this::removeEmail);
         }
         return node;
+    }
+
+    /**
+     * The activity or user a link points to. Accepts a share code, or a raw UUID: older app
+     * versions (and the Android app) share getspawn.com/activity/&lt;uuid&gt; and /profile/&lt;uuid&gt; links.
+     * Empty when the code is unknown or belongs to the other type.
+     */
+    private Optional<UUID> resolveTarget(String codeOrId, ShareLinkType type) {
+        Optional<ShareLink> link = shareLinkService.resolveShareCode(codeOrId);
+        if (link.isPresent()) {
+            return link.get().getType() == type ? Optional.of(link.get().getTargetId()) : Optional.empty();
+        }
+        try {
+            return Optional.of(UUID.fromString(codeOrId));
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Adds the host's profile share code, so the shared page can offer "Add <host> on Spawn".
+     * Best effort: the activity still resolves if this fails.
+     */
+    private void addCreatorProfileShareCode(ObjectNode body, FullFeedActivityDTO activity) {
+        if (activity.getCreatorUser() == null || activity.getCreatorUser().getId() == null) {
+            return;
+        }
+        try {
+            body.put("creatorProfileShareCode", shareLinkService.generateProfileShareLink(activity.getCreatorUser().getId()));
+        } catch (Exception e) {
+            log.warn("Could not add the host's profile share code for activity {}", activity.getId(), e);
+        }
     }
 
     private void removeEmail(JsonNode user) {
