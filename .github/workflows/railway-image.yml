@@ -1,0 +1,136 @@
+name: Railway Image
+
+# Proves that what Railway will deploy actually builds and boots: builds the image with the
+# same Railpack version Railway uses, starts it against real MySQL + Redis with fake secrets,
+# and requires GET /health to answer 200. Pair this check with branch protection so a broken
+# build never reaches main (Railway deploys main).
+
+on:
+  pull_request:
+    branches:
+      - '**'
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: railway-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Railway built with this version on 2026-12-09. Bump it together with Railway's builder.
+  RAILPACK_VERSION: 0.46.0
+  RAILPACK_SHA256: d199768bdc5d029189317a382980d78edc99d6f12400e801a0544b60ee0d4857 # x86_64-unknown-linux-musl
+  APP_PORT: 8099
+
+jobs:
+  railway-image:
+    name: Railway Image (build + boot)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Railpack ${{ env.RAILPACK_VERSION }}
+        run: |
+          set -euo pipefail
+          asset="railpack-v${RAILPACK_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$asset" \
+            "https://github.com/railwayapp/railpack/releases/download/v${RAILPACK_VERSION}/${asset}"
+          echo "${RAILPACK_SHA256}  $RUNNER_TEMP/$asset" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/railpack-bin"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/railpack-bin"
+          echo "$RUNNER_TEMP/railpack-bin" >> "$GITHUB_PATH"
+
+      - name: Start BuildKit
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged -d --name buildkit moby/buildkit
+          echo "BUILDKIT_HOST=docker-container://buildkit" >> "$GITHUB_ENV"
+
+      - name: Build image with Railpack
+        run: |
+          set -euo pipefail
+          railpack --version
+          railpack build . --name spawn-backend:ci --progress plain
+
+      - name: Start MySQL and Redis
+        run: |
+          set -euo pipefail
+          docker network create ci
+          docker run -d --name mysql --network ci \
+            -e MYSQL_ROOT_PASSWORD=ci-fake-root-password \
+            -e MYSQL_DATABASE=spawn \
+            -e MYSQL_USER=spawn \
+            -e MYSQL_PASSWORD=ci-fake-mysql-password \
+            mysql:8.0
+          docker run -d --name redis --network ci \
+            redis:7 redis-server --requirepass ci-fake-redis-password
+          for i in $(seq 1 60); do
+            if docker exec mysql mysqladmin ping -h 127.0.0.1 -uspawn -pci-fake-mysql-password --silent; then
+              echo "MySQL is up"
+              break
+            fi
+            [ "$i" = 60 ] && { echo "MySQL never came up"; docker logs mysql; exit 1; }
+            sleep 2
+          done
+
+      - name: Boot the image
+        # Everything below is a fake value (nothing real, nothing secret). The app reads these
+        # in application.properties, SpawnApplication, JWTService, S3Config and the push/OAuth
+        # strategies. PORT is not the default so this also proves the image honours Railway's $PORT.
+        # Flyway is off because the migrations assume an existing production schema; here
+        # Hibernate (ddl-auto=update) creates the tables on the empty CI database instead.
+        run: |
+          set -euo pipefail
+          docker run -d --name app --network ci -p "${APP_PORT}:${APP_PORT}" \
+            -e PORT="${APP_PORT}" \
+            -e MYSQL_URL="jdbc:mysql://mysql:3306/spawn?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC" \
+            -e MYSQL_USER=spawn \
+            -e MYSQL_PASSWORD=ci-fake-mysql-password \
+            -e REDIS_HOST=redis \
+            -e REDIS_PORT=6379 \
+            -e REDIS_PASSWORD=ci-fake-redis-password \
+            -e EMAIL_PASS=ci-fake-email-password \
+            -e APNS_CERTIFICATE=Y2ktZmFrZS1jZXJ0aWZpY2F0ZQ== \
+            -e CERTIFICATE_PASSWORD=ci-fake-certificate-password \
+            -e APNS_BUNDLE_ID=com.example.ci \
+            -e GOOGLE_CLIENT_ID=ci-fake-google-client-id.apps.googleusercontent.com \
+            -e APPLE_CLIENT_ID=com.example.ci.signin \
+            -e AWS_ACCESS_KEY_ID_=AKIAFAKEFAKEFAKEFAKE \
+            -e AWS_SECRET_ACCESS_KEY_=ci-fake-aws-secret-access-key \
+            -e SIGNING_SECRET=Y2ktZmFrZS1zaWduaW5nLXNlY3JldC1jaS1mYWtlLXNpZ25pbmctc2VjcmV0LTAxMjM0NTY3ODk= \
+            -e BASE_URL=http://localhost:${APP_PORT} \
+            -e SPRING_FLYWAY_ENABLED=false \
+            spawn-backend:ci
+
+      - name: Wait for GET /health to return 200
+        run: |
+          deadline=$((SECONDS + 240))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            if [ "$(docker inspect -f '{{.State.Running}}' app)" != "true" ]; then
+              echo "::error::The app container exited before becoming healthy"
+              docker logs app
+              exit 1
+            fi
+            code=$(curl -s -o /tmp/health.json -w '%{http_code}' "http://localhost:${APP_PORT}/health" || true)
+            if [ "$code" = "200" ]; then
+              echo "GET /health -> 200: $(cat /tmp/health.json)"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::GET /health never returned 200 within 240s (last status: ${code:-none})"
+          docker logs app
+          exit 1
+
+      - name: Container logs
+        if: always()
+        run: |
+          docker logs app 2>&1 | tail -n 150 || true
+          docker logs mysql 2>&1 | tail -n 30 || true

@@ -106,6 +106,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authorize -> {
                     authorize.requestMatchers(whitelistedUrls).permitAll();
                     authorize.requestMatchers(RegexRequestMatcher.regexMatcher(HttpMethod.GET, "/api/v1/activities/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(\\?.*)?")).permitAll(); // Allow GET requests to specific activity by UUID for external invites (with optional query parameters)
+                    authorize.requestMatchers(HttpMethod.GET, "/health").permitAll(); // Platform healthcheck (Railway), no auth needed
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/betaAccessSignUp").permitAll(); // Allow POST requests for beta access signup
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/share/activity/**").permitAll(); // Allow GET requests to resolve activity share codes
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/share/profile/**").permitAll(); // Allow GET requests to resolve profile share codes
