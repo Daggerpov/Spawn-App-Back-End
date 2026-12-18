@@ -120,7 +120,11 @@ public class FeedbackSubmissionService implements IFeedbackSubmissionService {
             if (email != null) html.append(" &lt;").append(HtmlUtils.htmlEscape(email)).append("&gt;");
             html.append("</p><p style=\"white-space:pre-wrap\">").append(HtmlUtils.htmlEscape(message)).append("</p>");
             if (feedback.getImageUrl() != null) {
-                html.append("<p><a href=\"").append(HtmlUtils.htmlEscape(feedback.getImageUrl())).append("\">Attached image</a></p>");
+                // Shown in the email itself (the CDN URL is public), linking to the full-size image.
+                String src = HtmlUtils.htmlEscape(feedback.getImageUrl());
+                html.append("<p><a href=\"").append(src).append("\"><img src=\"").append(src)
+                        .append("\" alt=\"Attached screenshot\" width=\"320\" style=\"max-width:100%;height:auto;")
+                        .append("border:1px solid #ddd;border-radius:8px\"></a></p>");
             }
             html.append("<p style=\"color:#888\">Feedback ID ").append(feedback.getId()).append("</p>");
             String preview = message.length() > 60 ? message.substring(0, 60) + "…" : message;
