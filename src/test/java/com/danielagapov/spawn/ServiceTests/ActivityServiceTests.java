@@ -744,6 +744,66 @@ public class ActivityServiceTests {
     }
 
     @Test
+    void createActivity_FromReviewerAccount_OnlyInvitesAllowedAccounts() {
+        org.springframework.test.util.ReflectionTestUtils.setField(ActivityService, "reviewAccountUsername", "admin");
+        org.springframework.test.util.ReflectionTestUtils.setField(ActivityService, "reviewAccountInvitees", " daniel , ghost");
+        UUID creatorId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID realFriendId = UUID.randomUUID();
+
+        ActivityDTO creationDTO = new ActivityDTO(
+                UUID.randomUUID(), "Dinner", OffsetDateTime.now().plusDays(1), OffsetDateTime.now().plusDays(1).plusHours(2),
+                new LocationDTO(null, "Test Location", 0.0, 0.0), null, null, "icon", null, creatorId,
+                List.of(), List.of(realFriendId, ownerId), List.of(), Instant.now(), false, "America/New_York");
+
+        Location location = new Location(UUID.randomUUID(), "Test Location", 0.0, 0.0);
+        when(locationService.save(any(Location.class))).thenReturn(location);
+        User creator = new User();
+        creator.setId(creatorId);
+        creator.setUsername("admin");
+        when(userRepository.findById(creatorId)).thenReturn(Optional.of(creator));
+        User owner = new User();
+        owner.setId(ownerId);
+        owner.setUsername("daniel");
+        when(userRepository.findByUsername("daniel")).thenReturn(Optional.of(owner));
+        when(userRepository.findByUsername("ghost")).thenReturn(Optional.empty());
+        when(userRepository.findById(ownerId)).thenReturn(Optional.of(owner));
+        Activity activity = new Activity();
+        activity.setId(UUID.randomUUID());
+        activity.setCreator(creator);
+        activity.setLocation(location);
+        when(ActivityRepository.save(any(Activity.class))).thenReturn(activity);
+
+        assertDoesNotThrow(() -> ActivityService.createActivity(creationDTO));
+
+        ArgumentCaptor<ActivityUser> saved = ArgumentCaptor.forClass(ActivityUser.class);
+        verify(activityUserRepository, times(1)).save(saved.capture());
+        assertEquals(ownerId, saved.getValue().getUser().getId());
+        verify(userRepository, never()).findById(realFriendId);
+    }
+
+    @Test
+    void createActivity_FromOtherUsers_KeepsAllInvites_WhenReviewerAccountIsSet() {
+        org.springframework.test.util.ReflectionTestUtils.setField(ActivityService, "reviewAccountUsername", "admin");
+        org.springframework.test.util.ReflectionTestUtils.setField(ActivityService, "reviewAccountInvitees", "daniel");
+        User creator = new User();
+        creator.setId(UUID.randomUUID());
+        creator.setUsername("adubz");
+        List<UUID> invites = List.of(UUID.randomUUID(), UUID.randomUUID());
+        assertEquals(invites, ActivityService.limitReviewAccountInvites(creator, invites));
+        verify(userRepository, never()).findByUsername(any());
+    }
+
+    @Test
+    void reviewerAccount_InvitesNobody_WhenNoInviteesConfigured() {
+        org.springframework.test.util.ReflectionTestUtils.setField(ActivityService, "reviewAccountUsername", "admin");
+        org.springframework.test.util.ReflectionTestUtils.setField(ActivityService, "reviewAccountInvitees", null);
+        User creator = new User();
+        creator.setUsername("admin");
+        assertEquals(List.of(), ActivityService.limitReviewAccountInvites(creator, List.of(UUID.randomUUID())));
+    }
+
+    @Test
     void createActivity_WithMultipleInvitedUsers_Successful() {
         UUID creatorId = UUID.randomUUID();
         UUID invitedUserId1 = UUID.randomUUID();
