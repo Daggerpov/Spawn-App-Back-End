@@ -312,6 +312,32 @@ public class FeedbackSubmissionService implements IFeedbackSubmissionService {
 
     @Override
     @Transactional
+    public FetchFeedbackSubmissionDTO archiveFeedback(UUID id) {
+        FeedbackSubmission feedback = repository.findById(id)
+                .orElseThrow(() -> new BaseNotFoundException(EntityType.FeedbackSubmission, id));
+        if (feedback.getArchivedAt() == null) {
+            feedback.setArchivedAt(java.time.OffsetDateTime.now());
+            feedback = repository.save(feedback);
+        }
+        logger.info("Archived feedback with ID: " + id);
+        return FeedbackSubmissionMapper.toDTO(feedback);
+    }
+
+    @Override
+    @Transactional
+    public FetchFeedbackSubmissionDTO unarchiveFeedback(UUID id) {
+        FeedbackSubmission feedback = repository.findById(id)
+                .orElseThrow(() -> new BaseNotFoundException(EntityType.FeedbackSubmission, id));
+        if (feedback.getArchivedAt() != null) {
+            feedback.setArchivedAt(null);
+            feedback = repository.save(feedback);
+        }
+        logger.info("Unarchived feedback with ID: " + id);
+        return FeedbackSubmissionMapper.toDTO(feedback);
+    }
+
+    @Override
+    @Transactional
     public void deleteFeedback(UUID id) {
         try {
             FeedbackSubmission feedback = repository.findById(id).orElse(null);

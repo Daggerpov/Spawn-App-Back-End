@@ -25,7 +25,8 @@ public final class FeedbackSubmissionMapper {
                 entity.getResolutionComment(),
                 entity.getImageUrl(),
                 entity.getSubmittedAt(),
-                entity.getResolvedAt()
+                entity.getResolvedAt(),
+                entity.getArchivedAt()
         );
     }
 
