@@ -278,7 +278,7 @@ public class ChatMessageServiceTests {
         when(chatMessageRepository.findById(chatMessageId)).thenReturn(Optional.of(chatMessage));
         when(chatMessageLikesRepository.findByChatMessage(chatMessage)).thenReturn(new ArrayList<>());
         BaseUserDTO baseUserDTO = new BaseUserDTO(senderId, "John Doe", "email@example.com", "username", "bio", "avatar.jpg");
-        when(userService.getBaseUserById(any(UUID.class))).thenReturn(baseUserDTO);
+        when(userService.getBaseUserByIdIncludingHidden(any(UUID.class))).thenReturn(baseUserDTO);
         when(userService.getAllUsers()).thenReturn(new ArrayList<>());
         FullActivityChatMessageDTO result = chatMessageService.getFullChatMessageById(chatMessageId);
         assertNotNull(result);
@@ -314,7 +314,7 @@ public class ChatMessageServiceTests {
         when(chatMessageLikesRepository.findByChatMessage(chatMessage1)).thenReturn(new ArrayList<>());
         when(chatMessageLikesRepository.findByChatMessage(chatMessage2)).thenReturn(new ArrayList<>());
         BaseUserDTO baseUser = new BaseUserDTO(UUID.randomUUID(), "John Doe", "user@example.com", "user", "bio", "avatar.jpg");
-        when(userService.getBaseUserById(any(UUID.class))).thenReturn(baseUser);
+        when(userService.getBaseUserByIdIncludingHidden(any(UUID.class))).thenReturn(baseUser);
         when(userService.getAllUsers()).thenReturn(new ArrayList<>());
         List<FullActivityChatMessageDTO> result = chatMessageService.getFullChatMessagesByActivityId(ActivityId);
         assertNotNull(result);
@@ -544,7 +544,7 @@ public class ChatMessageServiceTests {
         when(chatMessageRepository.findById(chatMessageId)).thenReturn(Optional.of(dummyChatMessage));
         when(chatMessageLikesRepository.findByChatMessage(dummyChatMessage)).thenReturn(new ArrayList<>());
         BaseUserDTO baseUserDTO = new BaseUserDTO(senderId, "John Doe", "email@example.com", "username", "bio", "avatar.jpg");
-        when(userService.getBaseUserById(senderId)).thenReturn(baseUserDTO);
+        when(userService.getBaseUserByIdIncludingHidden(senderId)).thenReturn(baseUserDTO);
         when(userService.getAllUsers()).thenReturn(new ArrayList<>());
         FullActivityChatMessageDTO fullDto = chatMessageService.getFullChatMessageByChatMessage(chatMessageDTO);
         assertNotNull(fullDto);
@@ -580,7 +580,7 @@ public class ChatMessageServiceTests {
         when(chatMessageRepository.findById(chatMessageId)).thenReturn(Optional.of(dummyChatMessage));
         when(chatMessageLikesRepository.findByChatMessage(dummyChatMessage)).thenReturn(new ArrayList<>());
         BaseUserDTO baseUserDTO = new BaseUserDTO(senderId, "John Doe", "email@example.com", "username", "bio", "avatar.jpg");
-        when(userService.getBaseUserById(senderId)).thenReturn(baseUserDTO);
+        when(userService.getBaseUserByIdIncludingHidden(senderId)).thenReturn(baseUserDTO);
         when(userService.getAllUsers()).thenReturn(new ArrayList<>());
         List<FullActivityChatMessageDTO> result = chatMessageService.convertChatMessagesToFullFeedActivityChatMessages(chatMessageDTOs);
         assertNotNull(result);

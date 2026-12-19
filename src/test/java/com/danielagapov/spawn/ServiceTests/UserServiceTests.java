@@ -30,6 +30,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataAccessException;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import com.danielagapov.spawn.shared.exceptions.Base.BaseNotFoundException;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -112,6 +113,27 @@ public class UserServiceTests {
         when(friendshipQueryService.getFullFriendUsersByUserId(any())).thenReturn(List.of());
         when(friendshipQueryService.getMutualFriendCount(any(), any())).thenReturn(0);
         when(friendshipQueryService.isUserFriendOfUser(any(), any())).thenReturn(false);
+    }
+
+    @Test
+    void getUserById_ShouldHideAdminAccount_ButIncludingHiddenLookupsReturnIt() {
+        User admin = createUser(UUID.randomUUID(), "admin", "admin@spawn.test");
+        when(userRepository.findById(admin.getId())).thenReturn(Optional.of(admin));
+
+        assertThrows(BaseNotFoundException.class, () -> userService.getUserById(admin.getId()));
+        assertThrows(BaseNotFoundException.class, () -> userService.getBaseUserById(admin.getId()));
+
+        assertEquals(admin.getId(), userService.getUserByIdIncludingHidden(admin.getId()).getId());
+        assertEquals("admin", userService.getBaseUserByIdIncludingHidden(admin.getId()).getUsername());
+    }
+
+    @Test
+    void getUserByIdIncludingHidden_ShouldThrowNotFound_WhenUserDoesNotExist() {
+        UUID id = UUID.randomUUID();
+        when(userRepository.findById(id)).thenReturn(Optional.empty());
+
+        assertThrows(BaseNotFoundException.class, () -> userService.getUserByIdIncludingHidden(id));
+        assertThrows(BaseNotFoundException.class, () -> userService.getBaseUserByIdIncludingHidden(id));
     }
 
     @Test

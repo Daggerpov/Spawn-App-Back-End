@@ -50,6 +50,17 @@ public class FeedbackSubmission implements Serializable {
     @Column
     private String imageUrl;
 
+    /** When the status last became RESOLVED; null while not resolved (or if it was resolved by a raw SQL update). */
+    @Column
+    private OffsetDateTime resolvedAt;
+
+    /**
+     * When the "your feedback was resolved" push was handled (sent, or deliberately skipped for a test entry).
+     * Null while resolved feedback is still waiting for a device that can show the feedback list.
+     */
+    @Column
+    private OffsetDateTime resolutionNotifiedAt;
+
     @PrePersist
     public void prePersist() {
         if (this.submittedAt == null) {

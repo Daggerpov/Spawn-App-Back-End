@@ -514,4 +514,87 @@ class NotificationServiceTests {
             verify(deviceTokenRepository, never()).deleteById(any());
         }
     }
+
+    @Nested
+    @DisplayName("Device features and feature-targeted pushes")
+    class DeviceFeatureTests {
+
+        @Test
+        @DisplayName("Re-registering an existing token updates its stored features without a test push")
+        void reRegisteringUpdatesFeatures() throws Exception {
+            when(userService.getUserEntityById(userId)).thenReturn(testUser);
+            when(deviceTokenRepository.findByToken(deviceToken)).thenReturn(List.of(deviceTokenEntity));
+            DeviceTokenDTO withFeatures = new DeviceTokenDTO(deviceToken, DeviceType.IOS, userId, List.of("feedback_history"));
+
+            notificationService.registerDeviceToken(withFeatures);
+
+            assertThat(deviceTokenEntity.getFeatures()).isEqualTo("feedback_history");
+            verify(deviceTokenRepository).save(deviceTokenEntity);
+            verify(eventPublisher, never()).publishEvent(any(Object.class));
+        }
+
+        @Test
+        @DisplayName("Re-registering with unchanged features does not write")
+        void unchangedFeaturesAreNotRewritten() throws Exception {
+            deviceTokenEntity.setFeatures("feedback_history");
+            when(userService.getUserEntityById(userId)).thenReturn(testUser);
+            when(deviceTokenRepository.findByToken(deviceToken)).thenReturn(List.of(deviceTokenEntity));
+
+            notificationService.registerDeviceToken(new DeviceTokenDTO(deviceToken, DeviceType.IOS, userId, List.of("feedback_history")));
+
+            verify(deviceTokenRepository, never()).save(any(DeviceToken.class));
+        }
+
+        @Test
+        @DisplayName("A new token stores the features it registered with")
+        void newTokenStoresFeatures() throws Exception {
+            when(userService.getUserEntityById(userId)).thenReturn(testUser);
+            when(deviceTokenRepository.findByToken(deviceToken)).thenReturn(List.of());
+            when(deviceTokenRepository.save(any(DeviceToken.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            notificationService.registerDeviceToken(new DeviceTokenDTO(deviceToken, DeviceType.ANDROID, userId, List.of("feedback_history")));
+
+            verify(deviceTokenRepository).save(argThat(t -> "feedback_history".equals(t.getFeatures())));
+        }
+
+        private DeviceToken tokenWithFeatures(String token, String features) {
+            DeviceToken t = new DeviceToken();
+            t.setToken(token);
+            t.setUser(testUser);
+            t.setDeviceType(DeviceType.IOS);
+            t.setFeatures(features);
+            return t;
+        }
+
+        @Test
+        @DisplayName("sendToDevicesWithFeature sends only to devices that report the feature")
+        void sendsOnlyToCapableDevices() throws Exception {
+            DeviceToken capable = tokenWithFeatures("capable", "feedback_history");
+            DeviceToken old = tokenWithFeatures("old", null);
+            DeviceToken other = tokenWithFeatures("other", "something_else");
+            when(deviceTokenRepository.findByUserId(userId)).thenReturn(List.of(capable, old, other));
+
+            boolean sent = notificationService.sendToDevicesWithFeature(
+                new com.danielagapov.spawn.shared.events.FeedbackResolvedNotificationEvent(userId, UUID.randomUUID(), "T", "B"),
+                userId, "feedback_history");
+
+            assertThat(sent).isTrue();
+            verify(fcmService, times(1)).sendMessageToToken(any(NotificationVO.class));
+            verify(fcmService).sendMessageToToken(argThat(n -> "capable".equals(n.getDeviceToken())
+                && "feedback_resolved".equals(n.getData().get("type")) && n.getData().containsKey("feedbackId")));
+        }
+
+        @Test
+        @DisplayName("sendToDevicesWithFeature sends nothing and returns false without a capable device")
+        void returnsFalseWithoutCapableDevice() throws Exception {
+            when(deviceTokenRepository.findByUserId(userId)).thenReturn(List.of(tokenWithFeatures("old", null)));
+
+            boolean sent = notificationService.sendToDevicesWithFeature(
+                new com.danielagapov.spawn.shared.events.FeedbackResolvedNotificationEvent(userId, UUID.randomUUID(), "T", "B"),
+                userId, "feedback_history");
+
+            assertThat(sent).isFalse();
+            verify(fcmService, never()).sendMessageToToken(any(NotificationVO.class));
+        }
+    }
 }

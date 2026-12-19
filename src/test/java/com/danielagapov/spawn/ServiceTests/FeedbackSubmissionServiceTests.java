@@ -40,6 +40,9 @@ public class FeedbackSubmissionServiceTests {
     @Mock
     private IS3Service s3Service;
 
+    @Mock
+    private com.danielagapov.spawn.analytics.internal.services.FeedbackResolutionNotifier resolutionNotifier;
+
     @InjectMocks
     private FeedbackSubmissionService service;
 
@@ -317,5 +320,143 @@ public class FeedbackSubmissionServiceTests {
         assertEquals(List.of("a@example.com"), FeedbackSubmissionService.parseRecipients("a@example.com"));
         assertTrue(FeedbackSubmissionService.parseRecipients(null).isEmpty());
         assertTrue(FeedbackSubmissionService.parseRecipients("  ").isEmpty());
+    }
+
+    private FeedbackSubmission storedFeedback(FeedbackStatus status, User user) {
+        FeedbackSubmission f = new FeedbackSubmission();
+        f.setId(UUID.randomUUID());
+        f.setType(FeedbackType.BUG);
+        f.setMessage("Message");
+        f.setFromUser(user);
+        f.setStatus(status);
+        return f;
+    }
+
+    private User someUser() {
+        User u = new User();
+        u.setId(UUID.randomUUID());
+        return u;
+    }
+
+    @Test
+    public void resolveFeedback_ShouldStampResolvedAt_ClearNotifiedAt_AndTryThePush() {
+        User user = someUser();
+        FeedbackSubmission feedback = storedFeedback(FeedbackStatus.IN_PROGRESS, user);
+        feedback.setResolutionNotifiedAt(java.time.OffsetDateTime.now().minusDays(1));
+        when(repository.findById(feedback.getId())).thenReturn(Optional.of(feedback));
+        when(repository.save(any(FeedbackSubmission.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        FetchFeedbackSubmissionDTO result = service.resolveFeedback(feedback.getId(), "Fixed");
+
+        assertNotNull(result.getResolvedAt());
+        assertNotNull(feedback.getResolvedAt());
+        assertNull(feedback.getResolutionNotifiedAt());
+        verify(resolutionNotifier).notifyUser(user.getId());
+    }
+
+    @Test
+    public void resolveFeedback_ShouldKeepResolvedAt_WhenAlreadyResolved() {
+        User user = someUser();
+        FeedbackSubmission feedback = storedFeedback(FeedbackStatus.RESOLVED, user);
+        java.time.OffsetDateTime before = java.time.OffsetDateTime.now().minusDays(3);
+        java.time.OffsetDateTime notified = before.plusMinutes(5);
+        feedback.setResolvedAt(before);
+        feedback.setResolutionNotifiedAt(notified);
+        when(repository.findById(feedback.getId())).thenReturn(Optional.of(feedback));
+        when(repository.save(any(FeedbackSubmission.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.resolveFeedback(feedback.getId(), "Edited note");
+
+        assertEquals(before, feedback.getResolvedAt());
+        assertEquals(notified, feedback.getResolutionNotifiedAt());
+    }
+
+    @Test
+    public void updateFeedbackStatus_ShouldSetResolvedAt_WhenStatusBecomesResolved() {
+        FeedbackSubmission feedback = storedFeedback(FeedbackStatus.PENDING, someUser());
+        when(repository.findById(feedback.getId())).thenReturn(Optional.of(feedback));
+        when(repository.save(any(FeedbackSubmission.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.updateFeedbackStatus(feedback.getId(), FeedbackStatus.RESOLVED, "Done");
+
+        assertNotNull(feedback.getResolvedAt());
+        assertNull(feedback.getResolutionNotifiedAt());
+        verify(resolutionNotifier).notifyUser(feedback.getFromUser().getId());
+    }
+
+    @Test
+    public void updateFeedbackStatus_ShouldClearResolvedAndNotifiedAt_WhenReopened() {
+        FeedbackSubmission feedback = storedFeedback(FeedbackStatus.RESOLVED, someUser());
+        feedback.setResolvedAt(java.time.OffsetDateTime.now());
+        feedback.setResolutionNotifiedAt(java.time.OffsetDateTime.now());
+        when(repository.findById(feedback.getId())).thenReturn(Optional.of(feedback));
+        when(repository.save(any(FeedbackSubmission.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.updateFeedbackStatus(feedback.getId(), FeedbackStatus.PENDING, null);
+
+        assertNull(feedback.getResolvedAt());
+        assertNull(feedback.getResolutionNotifiedAt());
+        verifyNoInteractions(resolutionNotifier);
+    }
+
+    @Test
+    public void markFeedbackInProgress_ShouldClearResolvedAndNotifiedAt() {
+        FeedbackSubmission feedback = storedFeedback(FeedbackStatus.RESOLVED, someUser());
+        feedback.setResolvedAt(java.time.OffsetDateTime.now());
+        feedback.setResolutionNotifiedAt(java.time.OffsetDateTime.now());
+        when(repository.findById(feedback.getId())).thenReturn(Optional.of(feedback));
+        when(repository.save(any(FeedbackSubmission.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.markFeedbackInProgress(feedback.getId(), "Looking again");
+
+        assertNull(feedback.getResolvedAt());
+        assertNull(feedback.getResolutionNotifiedAt());
+    }
+
+    @Test
+    public void getFeedbackForUser_ShouldReturnSanitizedOwnFeedback() {
+        User user = someUser();
+        FeedbackSubmission resolved = storedFeedback(FeedbackStatus.RESOLVED, user);
+        resolved.setResolutionComment("Fixed in iOS 2.10 (https://github.com/Daggerpov/Spawn-App-iOS-SwiftUI/pull/123)");
+        resolved.setResolvedAt(java.time.OffsetDateTime.now());
+        resolved.setImageUrl("https://cdn.example.com/feedback/1");
+        resolved.setFromUserEmail("secret@example.com");
+        FeedbackSubmission pending = storedFeedback(FeedbackStatus.PENDING, user);
+        when(repository.findByFromUser_IdOrderBySubmittedAtDesc(user.getId())).thenReturn(List.of(pending, resolved));
+
+        List<com.danielagapov.spawn.analytics.api.dto.MyFeedbackDTO> result = service.getFeedbackForUser(user.getId());
+
+        assertEquals(2, result.size());
+        assertEquals(pending.getId(), result.get(0).id());
+        assertNull(result.get(0).resolutionComment());
+        assertEquals("Fixed in iOS 2.10", result.get(1).resolutionComment());
+        assertEquals("https://cdn.example.com/feedback/1", result.get(1).imageUrl());
+        assertEquals(resolved.getResolvedAt(), result.get(1).resolvedAt());
+        assertEquals(FeedbackStatus.RESOLVED, result.get(1).status());
+    }
+
+    @Test
+    void newFeedbackEmail_ShouldLinkToAdminPortal_AndKeepInlineScreenshot() {
+        User user = someUser();
+        user.setName("Sam");
+        user.setUsername("sam");
+        FeedbackSubmission feedback = storedFeedback(FeedbackStatus.PENDING, user);
+        feedback.setImageUrl("https://cdn.example.com/feedback/abc");
+
+        String html = FeedbackSubmissionService.buildNewFeedbackHtml(feedback, user);
+
+        assertTrue(html.contains("<a href=\"https://getspawn.com/admin\">Open in admin portal</a>"));
+        assertTrue(html.contains("<img src=\"https://cdn.example.com/feedback/abc\""));
+        assertTrue(html.contains(feedback.getId().toString()));
+    }
+
+    @Test
+    void newFeedbackEmail_ShouldLinkToAdminPortal_WithoutScreenshot() {
+        User user = someUser();
+        user.setUsername("sam");
+        String html = FeedbackSubmissionService.buildNewFeedbackHtml(storedFeedback(FeedbackStatus.PENDING, user), user);
+
+        assertTrue(html.contains("https://getspawn.com/admin"));
+        assertFalse(html.contains("<img"));
     }
 }

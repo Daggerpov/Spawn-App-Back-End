@@ -2,6 +2,7 @@ package com.danielagapov.spawn.analytics.internal.services;
 
 import com.danielagapov.spawn.analytics.api.dto.CreateFeedbackSubmissionDTO;
 import com.danielagapov.spawn.analytics.api.dto.FetchFeedbackSubmissionDTO;
+import com.danielagapov.spawn.analytics.api.dto.MyFeedbackDTO;
 import com.danielagapov.spawn.shared.util.FeedbackStatus;
 import com.danielagapov.spawn.analytics.internal.domain.FeedbackSubmission;
 
@@ -54,6 +55,14 @@ public interface IFeedbackSubmissionService {
      */
     List<FetchFeedbackSubmissionDTO> getAllFeedbacks();
     
+    /**
+     * The given user's own feedback submissions, newest first, with resolution notes made safe for end users
+     *
+     * @param userId The signed-in user
+     * @return The user's submissions
+     */
+    List<MyFeedbackDTO> getFeedbackForUser(UUID userId);
+
     /**
      * Deletes a feedback submission
      * 

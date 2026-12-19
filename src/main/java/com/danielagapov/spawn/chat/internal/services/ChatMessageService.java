@@ -348,7 +348,7 @@ public class ChatMessageService implements IChatMessageService {
                 chatMessage.getId(),
                 chatMessage.getContent(),
                 chatMessage.getTimestamp(),
-                userService.getBaseUserById(chatMessage.getSenderUserId()),
+                userService.getBaseUserByIdIncludingHidden(chatMessage.getSenderUserId()),
                 chatMessage.getActivityId(),
                 getChatMessageLikes(chatMessage.getId())
         );

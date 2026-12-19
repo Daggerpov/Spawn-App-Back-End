@@ -238,6 +238,19 @@ public interface IUserService {
     List<MinimalFriendDTO> getMutualFriends(UUID userId1, UUID userId2);
 
     /**
+     * Like {@link #getUserById(UUID)}, but does not hide the reviewer/admin account (ADMIN_USERNAME).
+     * Only for display paths that must not drop content because its author is that account (an
+     * activity's creator, a chat sender); never use it for search, recommendations or friends lists.
+     */
+    UserDTO getUserByIdIncludingHidden(UUID id);
+
+    /**
+     * Like {@link #getBaseUserById(UUID)}, but does not hide the reviewer/admin account (ADMIN_USERNAME).
+     * Same restrictions as {@link #getUserByIdIncludingHidden(UUID)}.
+     */
+    BaseUserDTO getBaseUserByIdIncludingHidden(UUID id);
+
+    /**
      * Retrieves a user as a BaseUserDTO by their unique identifier.
      *
      * @param id the unique identifier of the user

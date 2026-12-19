@@ -24,4 +24,5 @@ public class FetchFeedbackSubmissionDTO implements Serializable {
     private String resolutionComment;
     private String imageUrl;
     private OffsetDateTime submittedAt;
+    private OffsetDateTime resolvedAt;
 }

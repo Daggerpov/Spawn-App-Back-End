@@ -146,13 +146,13 @@ public class ChatQueryService implements IChatQueryService {
     private FullActivityChatMessageDTO convertToFullActivityChatMessageDTO(ChatMessageData data) {
         try {
             // Look up sender user
-            BaseUserDTO senderUser = userService.getBaseUserById(data.senderUserId());
+            BaseUserDTO senderUser = userService.getBaseUserByIdIncludingHidden(data.senderUserId());
             
             // Look up liked by users
             List<BaseUserDTO> likedByUsers = data.likedByUserIds().stream()
                 .map(userId -> {
                     try {
-                        return userService.getBaseUserById(userId);
+                        return userService.getBaseUserByIdIncludingHidden(userId);
                     } catch (Exception e) {
                         logger.warn("Could not load user " + userId + " for chat message like");
                         return null;

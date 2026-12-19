@@ -5,6 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
 import java.util.UUID;
 
 @Data
@@ -14,6 +15,15 @@ public class DeviceTokenDTO {
     private String token;
     private DeviceType deviceType;
     private UUID userId;
+    /**
+     * Optional capabilities of the app build that registered this token (e.g. "feedback_history").
+     * Sent on every registration, so the stored value always reflects the latest installed version.
+     */
+    private List<String> features;
+
+    public DeviceTokenDTO(String token, DeviceType deviceType, UUID userId) {
+        this(token, deviceType, userId, null);
+    }
 
     @Override
     public boolean equals(Object obj) {

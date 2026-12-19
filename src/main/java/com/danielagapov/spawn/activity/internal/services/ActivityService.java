@@ -885,7 +885,7 @@ public class ActivityService implements IActivityService {
         try {
             List<ActivityUser> ActivityUsers = activityUserRepository.findByActivity_IdAndStatus(ActivityId, ParticipationStatus.participating);
             return ActivityUsers.stream()
-                    .map(ActivityUser -> userService.getUserById(ActivityUser.getUser().getId()))
+                    .map(ActivityUser -> userService.getUserByIdIncludingHidden(ActivityUser.getUser().getId()))
                     .toList();
         } catch (DataAccessException e) {
             logger.error(e.getMessage());
@@ -1140,7 +1140,8 @@ public class ActivityService implements IActivityService {
             // Fetch creator - if this fails, we can't show the activity
             UserDTO creator;
             try {
-                creator = userService.getUserById(Activity.getCreatorUserId());
+                // The reviewer/admin account is hidden from user lookups, but its activities must still display
+                creator = userService.getUserByIdIncludingHidden(Activity.getCreatorUserId());
             } catch (BaseNotFoundException e) {
                 logger.warn("Cannot display activity " + Activity.getId() + " - creator not found: " + e.getMessage());
                 return null;

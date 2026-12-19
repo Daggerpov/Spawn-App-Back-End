@@ -3,6 +3,8 @@ package com.danielagapov.spawn.analytics.internal.services;
 import com.danielagapov.spawn.analytics.api.dto.CreateFeedbackSubmissionDTO;
 import com.danielagapov.spawn.auth.internal.services.IEmailService;
 import com.danielagapov.spawn.analytics.api.dto.FetchFeedbackSubmissionDTO;
+import com.danielagapov.spawn.analytics.api.dto.MyFeedbackDTO;
+import com.danielagapov.spawn.shared.util.FeedbackResolutionNote;
 import com.danielagapov.spawn.shared.util.EntityType;
 import com.danielagapov.spawn.shared.util.FeedbackStatus;
 import com.danielagapov.spawn.shared.exceptions.Base.BaseNotFoundException;
@@ -19,9 +21,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.util.HtmlUtils;
 import io.github.cdimascio.dotenv.Dotenv;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,6 +40,9 @@ public class FeedbackSubmissionService implements IFeedbackSubmissionService {
     private final IUserRepository userRepository;
     private final IS3Service s3Service;
     private final IEmailService emailService;
+    private final FeedbackResolutionNotifier resolutionNotifier;
+
+    private static final String ADMIN_PORTAL_URL = "https://getspawn.com/admin";
 
     // Where new-feedback alerts go (comma-separated for several people); alerts are off when unset
     private static final List<String> FEEDBACK_NOTIFY_EMAILS =
@@ -53,12 +61,14 @@ public class FeedbackSubmissionService implements IFeedbackSubmissionService {
                                      IUserRepository userRepository,
                                      ILogger logger,
                                      IS3Service s3Service,
-                                     IEmailService emailService) {
+                                     IEmailService emailService,
+                                     FeedbackResolutionNotifier resolutionNotifier) {
         this.repository = repository;
         this.logger = logger;
         this.userRepository = userRepository;
         this.s3Service = s3Service;
         this.emailService = emailService;
+        this.resolutionNotifier = resolutionNotifier;
     }
 
     @Override
@@ -111,30 +121,39 @@ public class FeedbackSubmissionService implements IFeedbackSubmissionService {
         if (FEEDBACK_NOTIFY_EMAILS.isEmpty()) return;
         try {
             String type = feedback.getType() != null ? feedback.getType().name() : "GENERAL_FEEDBACK";
-            String from = (user.getName() != null ? user.getName() : "") + " (@" + user.getUsername() + ")";
-            String email = feedback.getFromUserEmail() != null ? feedback.getFromUserEmail() : user.getEmail();
             String message = feedback.getMessage() != null ? feedback.getMessage() : "";
-            StringBuilder html = new StringBuilder()
-                    .append("<h2>New Spawn feedback: ").append(HtmlUtils.htmlEscape(type)).append("</h2>")
-                    .append("<p><b>From:</b> ").append(HtmlUtils.htmlEscape(from));
-            if (email != null) html.append(" &lt;").append(HtmlUtils.htmlEscape(email)).append("&gt;");
-            html.append("</p><p style=\"white-space:pre-wrap\">").append(HtmlUtils.htmlEscape(message)).append("</p>");
-            if (feedback.getImageUrl() != null) {
-                // Shown in the email itself (the CDN URL is public), linking to the full-size image.
-                String src = HtmlUtils.htmlEscape(feedback.getImageUrl());
-                html.append("<p><a href=\"").append(src).append("\"><img src=\"").append(src)
-                        .append("\" alt=\"Attached screenshot\" width=\"320\" style=\"max-width:100%;height:auto;")
-                        .append("border:1px solid #ddd;border-radius:8px\"></a></p>");
-            }
-            html.append("<p style=\"color:#888\">Feedback ID ").append(feedback.getId()).append("</p>");
+            String htmlBody = buildNewFeedbackHtml(feedback, user);
             String preview = message.length() > 60 ? message.substring(0, 60) + "…" : message;
             String subject = "Spawn feedback (" + type + "): " + preview.replaceAll("\\s+", " ");
             for (String recipient : FEEDBACK_NOTIFY_EMAILS) {
-                emailService.sendEmail(recipient, subject, html.toString());
+                emailService.sendEmail(recipient, subject, htmlBody);
             }
         } catch (Exception e) {
             logger.error("Failed to queue new-feedback email: " + e.getMessage());
         }
+    }
+
+    /** The alert email's HTML: sender, message, inline screenshot, and a link to the admin portal. */
+    public static String buildNewFeedbackHtml(FeedbackSubmission feedback, User user) {
+        String type = feedback.getType() != null ? feedback.getType().name() : "GENERAL_FEEDBACK";
+        String from = (user.getName() != null ? user.getName() : "") + " (@" + user.getUsername() + ")";
+        String email = feedback.getFromUserEmail() != null ? feedback.getFromUserEmail() : user.getEmail();
+        String message = feedback.getMessage() != null ? feedback.getMessage() : "";
+        StringBuilder html = new StringBuilder()
+                .append("<h2>New Spawn feedback: ").append(HtmlUtils.htmlEscape(type)).append("</h2>")
+                .append("<p><b>From:</b> ").append(HtmlUtils.htmlEscape(from));
+        if (email != null) html.append(" &lt;").append(HtmlUtils.htmlEscape(email)).append("&gt;");
+        html.append("</p><p style=\"white-space:pre-wrap\">").append(HtmlUtils.htmlEscape(message)).append("</p>");
+        if (feedback.getImageUrl() != null) {
+            // Shown in the email itself (the CDN URL is public), linking to the full-size image.
+            String src = HtmlUtils.htmlEscape(feedback.getImageUrl());
+            html.append("<p><a href=\"").append(src).append("\"><img src=\"").append(src)
+                    .append("\" alt=\"Attached screenshot\" width=\"320\" style=\"max-width:100%;height:auto;")
+                    .append("border:1px solid #ddd;border-radius:8px\"></a></p>");
+        }
+        html.append("<p><a href=\"").append(ADMIN_PORTAL_URL).append("\">Open in admin portal</a></p>");
+        html.append("<p style=\"color:#888\">Feedback ID ").append(feedback.getId()).append("</p>");
+        return html.toString();
     }
 
     @Override
@@ -148,7 +167,7 @@ public class FeedbackSubmissionService implements IFeedbackSubmissionService {
             logger.info("Resolving feedback with ID: " + id + " from user: " +
                     LoggingUtils.formatUserInfo(submitter));
 
-            feedback.setStatus(FeedbackStatus.RESOLVED);
+            applyStatus(feedback, FeedbackStatus.RESOLVED);
 
             // Always set the resolution comment, even if it's empty
             // This ensures frontend knows a comment was provided but might be empty
@@ -156,6 +175,7 @@ public class FeedbackSubmissionService implements IFeedbackSubmissionService {
 
             FeedbackSubmission updated = repository.save(feedback);
             logger.info("Feedback with ID: " + id + " marked as resolved successfully");
+            notifyResolvedAfterCommit(updated);
             return FeedbackSubmissionMapper.toDTO(updated);
         } catch (Exception e) {
             logger.error("Error resolving feedback with ID: " + id + ": " + e.getMessage());
@@ -174,7 +194,7 @@ public class FeedbackSubmissionService implements IFeedbackSubmissionService {
             logger.info("Marking feedback with ID: " + id + " from user: " +
                     LoggingUtils.formatUserInfo(submitter) + " as in progress");
 
-            feedback.setStatus(FeedbackStatus.IN_PROGRESS);
+            applyStatus(feedback, FeedbackStatus.IN_PROGRESS);
 
             // Set comment if provided
             if (comment != null && !comment.trim().isEmpty()) {
@@ -201,7 +221,7 @@ public class FeedbackSubmissionService implements IFeedbackSubmissionService {
             logger.info("Updating feedback with ID: " + id + " from user: " +
                     LoggingUtils.formatUserInfo(submitter) + " to status: " + status);
 
-            feedback.setStatus(status);
+            applyStatus(feedback, status);
 
             // Set comment if provided
             if (comment != null && !comment.trim().isEmpty()) {
@@ -210,11 +230,67 @@ public class FeedbackSubmissionService implements IFeedbackSubmissionService {
 
             FeedbackSubmission updated = repository.save(feedback);
             logger.info("Feedback with ID: " + id + " status updated successfully to: " + status);
+            notifyResolvedAfterCommit(updated);
             return FeedbackSubmissionMapper.toDTO(updated);
         } catch (Exception e) {
             logger.error("Error updating feedback status with ID: " + id + ": " + e.getMessage());
             throw e;
         }
+    }
+
+    /**
+     * Sets the status and keeps resolved_at / resolution_notified_at consistent with it: entering RESOLVED
+     * stamps resolved_at and queues the push; leaving RESOLVED (reopening) clears both so a later resolve
+     * notifies again. Re-saving an already resolved item changes neither.
+     */
+    private void applyStatus(FeedbackSubmission feedback, FeedbackStatus status) {
+        FeedbackStatus previous = feedback.getStatus();
+        feedback.setStatus(status);
+        if (status == FeedbackStatus.RESOLVED) {
+            if (previous != FeedbackStatus.RESOLVED || feedback.getResolvedAt() == null) {
+                feedback.setResolvedAt(OffsetDateTime.now());
+            }
+            if (previous != FeedbackStatus.RESOLVED) {
+                feedback.setResolutionNotifiedAt(null);
+            }
+        } else {
+            feedback.setResolvedAt(null);
+            feedback.setResolutionNotifiedAt(null);
+        }
+    }
+
+    /** Tries the "resolved" push for the submitter once the status change is committed (the sweep retries anyway). */
+    private void notifyResolvedAfterCommit(FeedbackSubmission feedback) {
+        if (feedback.getStatus() != FeedbackStatus.RESOLVED || feedback.getFromUser() == null || resolutionNotifier == null) {
+            return;
+        }
+        UUID userId = feedback.getFromUser().getId();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    resolutionNotifier.notifyUser(userId);
+                }
+            });
+        } else {
+            resolutionNotifier.notifyUser(userId);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<MyFeedbackDTO> getFeedbackForUser(UUID userId) {
+        return repository.findByFromUser_IdOrderBySubmittedAtDesc(userId).stream()
+                .map(feedback -> new MyFeedbackDTO(
+                        feedback.getId(),
+                        feedback.getType(),
+                        feedback.getMessage(),
+                        feedback.getStatus(),
+                        FeedbackResolutionNote.sanitize(feedback.getResolutionComment()),
+                        feedback.getImageUrl(),
+                        feedback.getSubmittedAt(),
+                        feedback.getResolvedAt()))
+                .toList();
     }
 
     @Override

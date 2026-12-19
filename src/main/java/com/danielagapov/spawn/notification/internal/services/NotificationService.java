@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -70,6 +71,13 @@ public class NotificationService {
             if (!existingTokens.isEmpty()) {
                 deviceToken = existingTokens.get(0);
                 if (deviceToken.getUser().getId().equals(user.getId())) {
+                    // Already registered: only refresh what the app build can do (it changes when the app updates)
+                    String features = DeviceToken.joinFeatures(deviceTokenDTO.getFeatures());
+                    if (!Objects.equals(features, deviceToken.getFeatures())) {
+                        deviceToken.setFeatures(features);
+                        deviceTokenRepository.save(deviceToken);
+                        logger.info("Updated device features for user: " + user.getId());
+                    }
                     return;
                 }
                 // The same installation may sign into a different account after an offline
@@ -80,6 +88,7 @@ public class NotificationService {
             deviceToken.setUser(user);
             deviceToken.setToken(token);
             deviceToken.setDeviceType(deviceTokenDTO.getDeviceType());
+            deviceToken.setFeatures(DeviceToken.joinFeatures(deviceTokenDTO.getFeatures()));
             deviceTokenRepository.save(deviceToken);
 
             logger.info("New device token added successfully for user: " + user.getId() + " with name: "
@@ -222,6 +231,25 @@ public class NotificationService {
             logger.error("Error sending notification to user " + LoggingUtils.formatUserIdInfo(userId) + ": " + e.getMessage());
             throw e;
         }
+    }
+
+    /**
+     * Sends an event's notification only to the user's devices whose app build reported {@code feature}
+     * (see {@link DeviceToken#getFeatures()}), e.g. so "your feedback was resolved" is only sent to builds
+     * that can open the feedback list.
+     *
+     * @return true if the user has at least one such device (the push was attempted), false if none
+     */
+    public boolean sendToDevicesWithFeature(NotificationEvent event, UUID userId, String feature) {
+        List<DeviceToken> capable = deviceTokenRepository.findByUserId(userId).stream()
+                .filter(token -> token.hasFeature(feature))
+                .toList();
+        if (capable.isEmpty()) {
+            logger.info("No device with feature " + feature + " for user: " + LoggingUtils.formatUserIdInfo(userId));
+            return false;
+        }
+        sendNotificationsToDevices(capable, event.getTitle(), event.getMessage(), event.getData());
+        return true;
     }
 
     /**

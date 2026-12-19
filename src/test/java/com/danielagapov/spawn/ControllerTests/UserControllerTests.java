@@ -97,6 +97,36 @@ class UserControllerTests {
         );
     }
 
+    // MARK: - GET user by id (reviewer/admin account hiding)
+
+    @Test
+    void getUser_LoadsOwnProfileThroughTheHiddenAccountLookup_WhenCallerIsThatUser() throws Exception {
+        com.danielagapov.spawn.user.api.dto.BaseUserDTO self = new com.danielagapov.spawn.user.api.dto.BaseUserDTO();
+        self.setId(userId);
+        self.setUsername("admin");
+        when(authenticatedUserProvider.getCurrentUserId()).thenReturn(java.util.Optional.of(userId));
+        when(userService.getBaseUserByIdIncludingHidden(userId)).thenReturn(self);
+
+        mockMvc.perform(get("/api/v1/users/{id}", userId).param("requestingUserId", userId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("admin"));
+
+        verify(userService, never()).getBaseUserById(any());
+        verify(userService, never()).getBaseUserByIdWithRelationship(any(), any());
+    }
+
+    @Test
+    void getUser_StillHidesTheAccountFromOtherUsers() throws Exception {
+        UUID callerId = UUID.randomUUID();
+        when(authenticatedUserProvider.getCurrentUserId()).thenReturn(java.util.Optional.of(callerId));
+        when(userService.getBaseUserById(userId)).thenThrow(new com.danielagapov.spawn.shared.exceptions.Base.BaseNotFoundException(
+                com.danielagapov.spawn.shared.util.EntityType.User, userId));
+
+        mockMvc.perform(get("/api/v1/users/{id}", userId)).andExpect(status().isNotFound());
+
+        verify(userService, never()).getBaseUserByIdIncludingHidden(any());
+    }
+
     // MARK: - GET User Friends Tests
 
     @Test
