@@ -221,6 +221,42 @@ public class UserServiceTests {
     }
 
     @Test
+    void saveFriendToUser_ShouldPublishFriendshipCreatedEvent_AfterSaving() {
+        UUID userId1 = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        UUID userId2 = UUID.fromString("22222222-2222-2222-2222-222222222222");
+        when(friendshipRepository.existsByUserA_IdAndUserB_Id(userId1, userId2)).thenReturn(false);
+        doReturn(createUser(userId1, "user1", "user1@example.com")).when(userService).getUserEntityById(userId1);
+        doReturn(createUser(userId2, "user2", "user2@example.com")).when(userService).getUserEntityById(userId2);
+
+        userService.saveFriendToUser(userId2, userId1);
+
+        verify(eventPublisher).publishEvent(new com.danielagapov.spawn.shared.events.UserActivityTypeEvents.FriendshipCreatedEvent(userId1, userId2));
+    }
+
+    @Test
+    void saveFriendToUser_ShouldNotFail_WhenEventPublishingFails() {
+        UUID userId = UUID.randomUUID();
+        UUID friendId = UUID.randomUUID();
+        when(friendshipRepository.existsByUserA_IdAndUserB_Id(any(), any())).thenReturn(false);
+        doReturn(createUser(userId, "user", "user@example.com")).when(userService).getUserEntityById(userId);
+        doReturn(createUser(friendId, "friend", "friend@example.com")).when(userService).getUserEntityById(friendId);
+        doThrow(new RuntimeException("listener blew up")).when(eventPublisher).publishEvent(any(Object.class));
+
+        assertDoesNotThrow(() -> userService.saveFriendToUser(userId, friendId));
+
+        verify(friendshipRepository).save(any(Friendship.class));
+    }
+
+    @Test
+    void saveFriendToUser_ShouldNotPublishEvent_WhenAlreadyFriends() {
+        when(friendshipRepository.existsByUserA_IdAndUserB_Id(any(), any())).thenReturn(true);
+
+        userService.saveFriendToUser(UUID.randomUUID(), UUID.randomUUID());
+
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
+    }
+
+    @Test
     void saveFriendToUser_ShouldNotCreateDuplicateFriendship_WhenFriendshipAlreadyExists() {
         // Given
         UUID userId = UUID.randomUUID();

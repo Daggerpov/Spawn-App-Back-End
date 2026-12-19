@@ -22,6 +22,7 @@ import com.danielagapov.spawn.user.internal.domain.User;
 import com.danielagapov.spawn.social.internal.repositories.IFriendshipRepository;
 import com.danielagapov.spawn.auth.internal.repositories.IUserIdExternalIdMapRepository;
 import com.danielagapov.spawn.user.internal.repositories.IUserRepository;
+import com.danielagapov.spawn.shared.events.UserActivityTypeEvents.FriendshipCreatedEvent;
 import com.danielagapov.spawn.shared.events.UserActivityTypeEvents.UserCreatedEvent;
 import com.danielagapov.spawn.media.internal.services.IS3Service;
 import com.danielagapov.spawn.shared.util.LoggingUtils;
@@ -368,6 +369,14 @@ public class UserService implements IUserService {
             friendship.setUserA(userA);
             friendship.setUserB(userB);
             friendshipRepository.save(friendship);
+
+            // Let the Activity module add each user to the other's default activity types.
+            // Never allow a failure here to undo or fail the friendship itself.
+            try {
+                eventPublisher.publishEvent(new FriendshipCreatedEvent(aId, bId));
+            } catch (Exception e) {
+                logger.error("Failed to publish FriendshipCreatedEvent for " + aId + " and " + bId + ": " + e.getMessage());
+            }
 
         } catch (Exception e) {
             logger.error(e.getMessage());
