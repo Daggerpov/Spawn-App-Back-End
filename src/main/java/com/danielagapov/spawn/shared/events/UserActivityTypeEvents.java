@@ -29,5 +29,14 @@ public final class UserActivityTypeEvents {
         UUID userId,
         int activityTypeCount
     ) {}
-}
 
+    /**
+     * Event published after a new friendship between two users has been saved.
+     * Published by User module, consumed by Activity module, which adds each user to the
+     * other's default activity types (Chill, Food, Active, Study).
+     */
+    public record FriendshipCreatedEvent(
+        UUID userAId,
+        UUID userBId
+    ) {}
+}
