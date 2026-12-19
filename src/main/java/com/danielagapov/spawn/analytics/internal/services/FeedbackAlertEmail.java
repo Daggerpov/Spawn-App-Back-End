@@ -15,7 +15,7 @@ import java.util.Locale;
 public final class FeedbackAlertEmail {
 
     public static final String APP_NAME = "Spawn";
-    public static final String ACCENT = "#8693FF";
+    public static final String ACCENT = "#5E6BEB"; // spawn-purple #8693FF darkened so white text stays readable
     public static final String ADMIN_PORTAL_URL = "https://getspawn.com/admin";
 
     private static final String FONT =
