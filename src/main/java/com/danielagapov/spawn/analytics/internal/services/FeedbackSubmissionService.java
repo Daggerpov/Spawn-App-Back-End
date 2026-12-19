@@ -23,7 +23,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.web.util.HtmlUtils;
 import io.github.cdimascio.dotenv.Dotenv;
 
 import java.time.OffsetDateTime;
@@ -41,8 +40,6 @@ public class FeedbackSubmissionService implements IFeedbackSubmissionService {
     private final IS3Service s3Service;
     private final IEmailService emailService;
     private final FeedbackResolutionNotifier resolutionNotifier;
-
-    private static final String ADMIN_PORTAL_URL = "https://getspawn.com/admin";
 
     // Where new-feedback alerts go (comma-separated for several people); alerts are off when unset
     private static final List<String> FEEDBACK_NOTIFY_EMAILS =
@@ -123,8 +120,7 @@ public class FeedbackSubmissionService implements IFeedbackSubmissionService {
             String type = feedback.getType() != null ? feedback.getType().name() : "GENERAL_FEEDBACK";
             String message = feedback.getMessage() != null ? feedback.getMessage() : "";
             String htmlBody = buildNewFeedbackHtml(feedback, user);
-            String preview = message.length() > 60 ? message.substring(0, 60) + "…" : message;
-            String subject = "Spawn feedback (" + type + "): " + preview.replaceAll("\\s+", " ");
+            String subject = FeedbackAlertEmail.subject(type, message);
             for (String recipient : FEEDBACK_NOTIFY_EMAILS) {
                 emailService.sendEmail(recipient, subject, htmlBody);
             }
@@ -136,24 +132,14 @@ public class FeedbackSubmissionService implements IFeedbackSubmissionService {
     /** The alert email's HTML: sender, message, inline screenshot, and a link to the admin portal. */
     public static String buildNewFeedbackHtml(FeedbackSubmission feedback, User user) {
         String type = feedback.getType() != null ? feedback.getType().name() : "GENERAL_FEEDBACK";
-        String from = (user.getName() != null ? user.getName() : "") + " (@" + user.getUsername() + ")";
         String email = feedback.getFromUserEmail() != null ? feedback.getFromUserEmail() : user.getEmail();
-        String message = feedback.getMessage() != null ? feedback.getMessage() : "";
-        StringBuilder html = new StringBuilder()
-                .append("<h2>New Spawn feedback: ").append(HtmlUtils.htmlEscape(type)).append("</h2>")
-                .append("<p><b>From:</b> ").append(HtmlUtils.htmlEscape(from));
-        if (email != null) html.append(" &lt;").append(HtmlUtils.htmlEscape(email)).append("&gt;");
-        html.append("</p><p style=\"white-space:pre-wrap\">").append(HtmlUtils.htmlEscape(message)).append("</p>");
-        if (feedback.getImageUrl() != null) {
-            // Shown in the email itself (the CDN URL is public), linking to the full-size image.
-            String src = HtmlUtils.htmlEscape(feedback.getImageUrl());
-            html.append("<p><a href=\"").append(src).append("\"><img src=\"").append(src)
-                    .append("\" alt=\"Attached screenshot\" width=\"320\" style=\"max-width:100%;height:auto;")
-                    .append("border:1px solid #ddd;border-radius:8px\"></a></p>");
-        }
-        html.append("<p><a href=\"").append(ADMIN_PORTAL_URL).append("\">Open in admin portal</a></p>");
-        html.append("<p style=\"color:#888\">Feedback ID ").append(feedback.getId()).append("</p>");
-        return html.toString();
+        String handle = (user.getUsername() != null ? "@" + user.getUsername() : "")
+                + (email != null ? (user.getUsername() != null ? " · " : "") + email : "");
+        List<String> images = feedback.getImageUrl() != null ? List.of(feedback.getImageUrl()) : List.of();
+        OffsetDateTime when = feedback.getSubmittedAt() != null ? feedback.getSubmittedAt() : OffsetDateTime.now();
+        return FeedbackAlertEmail.html(type, user.getName(), handle,
+                feedback.getMessage() != null ? feedback.getMessage() : "", images, List.of(),
+                String.valueOf(feedback.getId()), when);
     }
 
     @Override

@@ -10,6 +10,7 @@ import com.danielagapov.spawn.analytics.internal.domain.FeedbackSubmission;
 import com.danielagapov.spawn.user.internal.domain.User;
 import com.danielagapov.spawn.analytics.internal.repositories.IFeedbackSubmissionRepository;
 import com.danielagapov.spawn.user.internal.repositories.IUserRepository;
+import com.danielagapov.spawn.analytics.internal.services.FeedbackAlertEmail;
 import com.danielagapov.spawn.analytics.internal.services.FeedbackSubmissionService;
 import com.danielagapov.spawn.media.internal.services.IS3Service;
 import org.junit.jupiter.api.BeforeEach;
@@ -467,7 +468,8 @@ public class FeedbackSubmissionServiceTests {
 
         String html = FeedbackSubmissionService.buildNewFeedbackHtml(feedback, user);
 
-        assertTrue(html.contains("<a href=\"https://getspawn.com/admin\">Open in admin portal</a>"));
+        assertTrue(html.contains("<a href=\"https://getspawn.com/admin\""));
+        assertTrue(html.contains("Open admin portal"));
         assertTrue(html.contains("<img src=\"https://cdn.example.com/feedback/abc\""));
         assertTrue(html.contains(feedback.getId().toString()));
     }
@@ -480,5 +482,26 @@ public class FeedbackSubmissionServiceTests {
 
         assertTrue(html.contains("https://getspawn.com/admin"));
         assertFalse(html.contains("<img"));
+    }
+
+    @Test
+    void newFeedbackEmail_ShouldEscapeUserText_AndBuildSubject() {
+        User user = someUser();
+        user.setName("Sam <b>");
+        user.setUsername("sam");
+        FeedbackSubmission feedback = storedFeedback(FeedbackStatus.PENDING, user);
+        feedback.setMessage("Line one <script>alert(1)</script>\nLine two");
+        feedback.setImageUrl("http://insecure.example.com/x.png");
+
+        String html = FeedbackSubmissionService.buildNewFeedbackHtml(feedback, user);
+
+        assertFalse(html.contains("<script>"));
+        assertTrue(html.contains("&lt;script&gt;"));
+        assertTrue(html.contains("Sam &lt;b&gt;"));
+        assertFalse(html.contains("<img"), "non-https images are not embedded");
+        assertEquals("Spawn · Bug: Line one <script>alert(1)</script> Line two",
+                FeedbackAlertEmail.subject("BUG", feedback.getMessage()));
+        assertEquals("Spawn · Feature request: " + "a".repeat(60) + "…",
+                FeedbackAlertEmail.subject("FEATURE_REQUEST", "a".repeat(80)));
     }
 }
