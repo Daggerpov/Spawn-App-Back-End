@@ -313,8 +313,10 @@ public class ActivityController {
                 logger.error("User not found for full activity: " + LoggingUtils.formatUserIdInfo(requestingUserId) + ": " + e.getMessage());
                 return new ResponseEntity<>(e.entityType, HttpStatus.NOT_FOUND);
             } else if (e.entityType == EntityType.Activity) {
-                // Activity not found for a valid user, return empty response with 200
-                return new ResponseEntity<>(new ArrayList<>(), HttpStatus.OK);
+                // The activity was deleted (or never existed). A 404 lets the apps say so instead of failing to
+                // decode an empty list as an activity (tapped push notifications and share links land here).
+                logger.info("Activity not found: " + id);
+                return new ResponseEntity<>(e.entityType, HttpStatus.NOT_FOUND);
             } else {
                 logger.error("Entity not found for full activity: " + e.getMessage());
                 return new ResponseEntity<>(e.entityType, HttpStatus.NOT_FOUND);
