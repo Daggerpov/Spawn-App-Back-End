@@ -174,6 +174,40 @@ public class FeedbackSubmissionController {
         }
     }
 
+    // Full path: /api/v1/feedback/archive/{id}
+    /** Admin-only: archives a feedback submission without changing its status. */
+    @PutMapping("/archive/{id}")
+    public ResponseEntity<FetchFeedbackSubmissionDTO> archiveFeedback(@PathVariable UUID id) {
+        ResponseEntity<FetchFeedbackSubmissionDTO> rejected = rejectUnlessAdmin("archive");
+        if (rejected != null) return rejected;
+        try {
+            return new ResponseEntity<>(service.archiveFeedback(id), HttpStatus.OK);
+        } catch (BaseNotFoundException e) {
+            logger.error("Feedback not found for archive: " + id + ": " + e.getMessage());
+            return new ResponseEntity<>(HttpStatus.NOT_FOUND);
+        } catch (Exception e) {
+            logger.error("Error during archive of feedback: " + id + ": " + e.getMessage());
+            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    // Full path: /api/v1/feedback/unarchive/{id}
+    /** Admin-only: unarchives a feedback submission without changing its status. */
+    @PutMapping("/unarchive/{id}")
+    public ResponseEntity<FetchFeedbackSubmissionDTO> unarchiveFeedback(@PathVariable UUID id) {
+        ResponseEntity<FetchFeedbackSubmissionDTO> rejected = rejectUnlessAdmin("unarchive");
+        if (rejected != null) return rejected;
+        try {
+            return new ResponseEntity<>(service.unarchiveFeedback(id), HttpStatus.OK);
+        } catch (BaseNotFoundException e) {
+            logger.error("Feedback not found for unarchive: " + id + ": " + e.getMessage());
+            return new ResponseEntity<>(HttpStatus.NOT_FOUND);
+        } catch (Exception e) {
+            logger.error("Error during unarchive of feedback: " + id + ": " + e.getMessage());
+            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
     /**
      * Endpoint for retrieving all feedback submissions.
      * Admin only: includes every user's email.

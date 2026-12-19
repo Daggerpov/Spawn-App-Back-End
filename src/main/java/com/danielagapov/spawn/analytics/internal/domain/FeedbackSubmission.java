@@ -61,6 +61,10 @@ public class FeedbackSubmission implements Serializable {
     @Column
     private OffsetDateTime resolutionNotifiedAt;
 
+    /** When an admin archived this item (hidden from the admin lists); null when not archived. */
+    @Column
+    private OffsetDateTime archivedAt;
+
     @PrePersist
     public void prePersist() {
         if (this.submittedAt == null) {

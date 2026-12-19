@@ -77,7 +77,7 @@ class FeedbackSubmissionControllerTests {
 
     private FetchFeedbackSubmissionDTO dto() {
         return new FetchFeedbackSubmissionDTO(feedbackId, FeedbackType.BUG, UUID.randomUUID(), "x@example.com", "X", "msg",
-                FeedbackStatus.RESOLVED, "note", null, OffsetDateTime.now(), OffsetDateTime.now());
+                FeedbackStatus.RESOLVED, "note", null, OffsetDateTime.now(), OffsetDateTime.now(), null);
     }
 
     // ----- admin-only endpoints -----
@@ -142,6 +142,29 @@ class FeedbackSubmissionControllerTests {
         mockMvc.perform(delete("/api/v1/feedback/{id}", feedbackId)).andExpect(status().isNoContent());
 
         verify(service).deleteFeedback(feedbackId);
+    }
+
+    @Test
+    void archiveAndUnarchive_WorkForAdmin() throws Exception {
+        signIn(ADMIN_USERNAME, UserStatus.ACTIVE);
+        when(service.archiveFeedback(feedbackId)).thenReturn(dto());
+        when(service.unarchiveFeedback(feedbackId)).thenReturn(dto());
+
+        mockMvc.perform(put("/api/v1/feedback/archive/{id}", feedbackId)).andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/feedback/unarchive/{id}", feedbackId)).andExpect(status().isOk());
+
+        verify(service).archiveFeedback(feedbackId);
+        verify(service).unarchiveFeedback(feedbackId);
+    }
+
+    @Test
+    void archiveAndUnarchive_AreForbiddenForRegularUsers() throws Exception {
+        signIn("someone", UserStatus.ACTIVE);
+
+        mockMvc.perform(put("/api/v1/feedback/archive/{id}", feedbackId)).andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/v1/feedback/unarchive/{id}", feedbackId)).andExpect(status().isForbidden());
+
+        verifyNoInteractions(service);
     }
 
     @Test

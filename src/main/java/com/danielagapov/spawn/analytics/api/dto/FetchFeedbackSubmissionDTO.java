@@ -25,4 +25,6 @@ public class FetchFeedbackSubmissionDTO implements Serializable {
     private String imageUrl;
     private OffsetDateTime submittedAt;
     private OffsetDateTime resolvedAt;
+    /** Admin-only hiding: null when not archived. Does not affect status or what the submitter sees. */
+    private OffsetDateTime archivedAt;
 }

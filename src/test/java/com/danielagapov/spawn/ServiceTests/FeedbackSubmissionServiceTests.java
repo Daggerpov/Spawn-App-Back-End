@@ -400,6 +400,28 @@ public class FeedbackSubmissionServiceTests {
     }
 
     @Test
+    public void archiveAndUnarchive_ToggleArchivedAtWithoutChangingStatus() {
+        FeedbackSubmission feedback = storedFeedback(FeedbackStatus.PENDING, someUser());
+        when(repository.findById(feedback.getId())).thenReturn(Optional.of(feedback));
+        when(repository.save(any(FeedbackSubmission.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        FetchFeedbackSubmissionDTO archived = service.archiveFeedback(feedback.getId());
+        assertNotNull(archived.getArchivedAt());
+        assertEquals(FeedbackStatus.PENDING, archived.getStatus());
+
+        FetchFeedbackSubmissionDTO unarchived = service.unarchiveFeedback(feedback.getId());
+        assertNull(unarchived.getArchivedAt());
+        assertEquals(FeedbackStatus.PENDING, unarchived.getStatus());
+    }
+
+    @Test
+    public void archiveFeedback_ThrowsNotFound_WhenMissing() {
+        UUID id = UUID.randomUUID();
+        when(repository.findById(id)).thenReturn(Optional.empty());
+        assertThrows(com.danielagapov.spawn.shared.exceptions.Base.BaseNotFoundException.class, () -> service.archiveFeedback(id));
+    }
+
+    @Test
     public void markFeedbackInProgress_ShouldClearResolvedAndNotifiedAt() {
         FeedbackSubmission feedback = storedFeedback(FeedbackStatus.RESOLVED, someUser());
         feedback.setResolvedAt(java.time.OffsetDateTime.now());

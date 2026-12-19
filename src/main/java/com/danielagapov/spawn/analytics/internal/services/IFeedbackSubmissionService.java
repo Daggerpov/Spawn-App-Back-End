@@ -49,6 +49,16 @@ public interface IFeedbackSubmissionService {
     FetchFeedbackSubmissionDTO updateFeedbackStatus(UUID id, FeedbackStatus status, String comment);
     
     /**
+     * Archives a feedback submission (admin-only hiding; status and the submitter's view are untouched). Idempotent.
+     */
+    FetchFeedbackSubmissionDTO archiveFeedback(UUID id);
+
+    /**
+     * Unarchives a feedback submission. Idempotent.
+     */
+    FetchFeedbackSubmissionDTO unarchiveFeedback(UUID id);
+
+    /**
      * Retrieves all feedback submissions
      * 
      * @return A list of all feedback submission DTOs
