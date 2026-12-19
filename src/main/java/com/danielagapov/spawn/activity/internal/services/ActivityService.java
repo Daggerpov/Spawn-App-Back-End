@@ -78,6 +78,17 @@ public class ActivityService implements IActivityService {
     private final ActivityExpirationService expirationService;
     private final IActivityTypeService activityTypeService;
 
+    /** The account App Store / Play reviewers sign in with (ADMIN_USERNAME). Blank turns the invite limit off. */
+    @org.springframework.beans.factory.annotation.Value("${ADMIN_USERNAME:}")
+    private String reviewAccountUsername;
+
+    /**
+     * Usernames (comma-separated) that activities from the reviewer account may invite. Reviewers' test activities
+     * used to invite that account's real friends; now they only reach these accounts, or nobody if it's empty.
+     */
+    @org.springframework.beans.factory.annotation.Value("${REVIEW_ACCOUNT_INVITEES:}")
+    private String reviewAccountInvitees;
+
     @Autowired
     public ActivityService(IActivityRepository repository, IActivityTypeRepository activityTypeRepository,
                         ILocationRepository locationRepository, IActivityUserRepository activityUserRepository, 
@@ -99,6 +110,30 @@ public class ActivityService implements IActivityService {
         this.activityTypeService = activityTypeService;
     }
     
+    /**
+     * Activities created by the reviewer account only invite the accounts in REVIEW_ACCOUNT_INVITEES, so App Review
+     * and Play review testing never sends invites or notifications to real users. Anyone else's invites pass through.
+     */
+    public List<UUID> limitReviewAccountInvites(User creator, List<UUID> invitedIds) {
+        if (invitedIds == null || creator == null || reviewAccountUsername == null || reviewAccountUsername.isBlank()
+                || !reviewAccountUsername.equals(creator.getUsername())) {
+            return invitedIds;
+        }
+        Set<UUID> allowed = Arrays.stream(Objects.toString(reviewAccountInvitees, "").split(","))
+                .map(String::trim)
+                .filter(name -> !name.isEmpty())
+                .map(userRepository::findByUsername)
+                .flatMap(Optional::stream)
+                .map(User::getId)
+                .collect(Collectors.toSet());
+        List<UUID> kept = invitedIds.stream().filter(allowed::contains).distinct().collect(Collectors.toList());
+        if (kept.size() != invitedIds.size()) {
+            logger.info("Reviewer account activity: dropped " + (invitedIds.size() - kept.size())
+                    + " invite(s) to people outside REVIEW_ACCOUNT_INVITEES");
+        }
+        return kept;
+    }
+
     // ==================== Participant Queries (Public API) ====================
     
     @Override
@@ -525,7 +560,7 @@ public class ActivityService implements IActivityService {
             }
 
             // Handle invited friends
-            List<UUID> invitedIds = activityDTO.getInvitedUserIds();
+            List<UUID> invitedIds = limitReviewAccountInvites(creator, activityDTO.getInvitedUserIds());
                 
             if (invitedIds != null) {
                 for (UUID userId: invitedIds) {
@@ -674,7 +709,7 @@ public class ActivityService implements IActivityService {
             Activity savedActivity = repository.save(activity);
 
             // Handle invited friends updates if provided
-            List<UUID> invitedIds = newActivity.getInvitedUserIds();
+            List<UUID> invitedIds = limitReviewAccountInvites(savedActivity.getCreator(), newActivity.getInvitedUserIds());
                 
             if (invitedIds != null) {
                 // Remove existing invitations
