@@ -12,7 +12,6 @@ import com.danielagapov.spawn.shared.util.LoggingUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -48,9 +47,11 @@ public class FeedbackResolutionNotifier {
         this.logger = logger;
     }
 
-    /** Every 5 minutes (first run a minute after startup). */
+    /**
+     * Every 5 minutes (first run a minute after startup). Deliberately not one big transaction: each user's
+     * stamps are saved on their own, so one failure can't roll back the others and cause repeat pushes.
+     */
     @Scheduled(fixedDelay = 300_000, initialDelay = 60_000)
-    @Transactional
     public synchronized void sweep() {
         try {
             Map<UUID, List<FeedbackSubmission>> byUser = new LinkedHashMap<>();
@@ -71,7 +72,6 @@ public class FeedbackResolutionNotifier {
     }
 
     /** Immediate attempt for one user, right after one of their feedback items was resolved. */
-    @Transactional
     public synchronized void notifyUser(UUID userId) {
         try {
             notifyUserOf(userId, repository.findByFromUser_IdAndStatusAndResolutionNotifiedAtIsNull(userId, FeedbackStatus.RESOLVED));
