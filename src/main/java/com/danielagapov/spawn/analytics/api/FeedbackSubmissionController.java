@@ -2,6 +2,9 @@ package com.danielagapov.spawn.analytics.api;
 
 import com.danielagapov.spawn.analytics.api.dto.CreateFeedbackSubmissionDTO;
 import com.danielagapov.spawn.analytics.api.dto.FetchFeedbackSubmissionDTO;
+import com.danielagapov.spawn.analytics.api.dto.MyFeedbackDTO;
+import com.danielagapov.spawn.shared.util.AdminAccessChecker;
+import com.danielagapov.spawn.shared.util.AuthenticatedUserProvider;
 import com.danielagapov.spawn.shared.util.FeedbackStatus;
 import com.danielagapov.spawn.shared.exceptions.Base.BaseNotFoundException;
 import com.danielagapov.spawn.shared.exceptions.Base.BaseSaveException;
@@ -21,10 +24,48 @@ import java.util.UUID;
 public class FeedbackSubmissionController {
     private final IFeedbackSubmissionService service;
     private final ILogger logger;
+    private final AdminAccessChecker adminAccessChecker;
+    private final AuthenticatedUserProvider authenticatedUserProvider;
 
-    public FeedbackSubmissionController(IFeedbackSubmissionService service, ILogger logger) {
+    public FeedbackSubmissionController(IFeedbackSubmissionService service, ILogger logger,
+                                        AdminAccessChecker adminAccessChecker,
+                                        AuthenticatedUserProvider authenticatedUserProvider) {
         this.service = service;
         this.logger = logger;
+        this.adminAccessChecker = adminAccessChecker;
+        this.authenticatedUserProvider = authenticatedUserProvider;
+    }
+
+    /**
+     * Admin-only endpoints (everyone's feedback, status changes, deletion) are limited to the ADMIN_USERNAME
+     * account (what the getspawn.com/admin portal signs in as) or ROLE_ADMIN. Signed-in users may only
+     * submit feedback and read their own.
+     *
+     * @return a 403 response to return, or null when the caller is an admin
+     */
+    private <T> ResponseEntity<T> rejectUnlessAdmin(String action) {
+        if (adminAccessChecker.isAdmin()) return null;
+        logger.warn("Non-admin request to " + action + " feedback was rejected");
+        return new ResponseEntity<>(HttpStatus.FORBIDDEN);
+    }
+
+    // Full path: /api/v1/feedback/mine
+    /**
+     * The signed-in user's own feedback, newest first, for the "Your feedback" list in the apps.
+     * The user comes from the access token; nothing about who is asking is read from the request.
+     */
+    @GetMapping("/mine")
+    public ResponseEntity<List<MyFeedbackDTO>> getMyFeedback() {
+        UUID callerId = authenticatedUserProvider.getCurrentUserId().orElse(null);
+        if (callerId == null) {
+            return new ResponseEntity<>(HttpStatus.UNAUTHORIZED);
+        }
+        try {
+            return new ResponseEntity<>(service.getFeedbackForUser(callerId), HttpStatus.OK);
+        } catch (Exception e) {
+            logger.error("Error getting feedback for user " + LoggingUtils.formatUserIdInfo(callerId) + ": " + e.getMessage());
+            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+        }
     }
 
     // Full path: /api/v1/feedback
@@ -63,6 +104,8 @@ public class FeedbackSubmissionController {
             @PathVariable UUID id,
             @RequestBody(required = false) String resolutionComment
     ) {
+        ResponseEntity<FetchFeedbackSubmissionDTO> rejected = rejectUnlessAdmin("resolve");
+        if (rejected != null) return rejected;
         try {
             FetchFeedbackSubmissionDTO resolvedFeedback = service.resolveFeedback(id, resolutionComment);
             return new ResponseEntity<>(resolvedFeedback, HttpStatus.OK);
@@ -87,6 +130,8 @@ public class FeedbackSubmissionController {
             @PathVariable UUID id,
             @RequestBody(required = false) String comment
     ) {
+        ResponseEntity<FetchFeedbackSubmissionDTO> rejected = rejectUnlessAdmin("update");
+        if (rejected != null) return rejected;
         try {
             FetchFeedbackSubmissionDTO inProgressFeedback = service.markFeedbackInProgress(id, comment);
             return new ResponseEntity<>(inProgressFeedback, HttpStatus.OK);
@@ -113,6 +158,8 @@ public class FeedbackSubmissionController {
             @RequestParam FeedbackStatus status,
             @RequestBody(required = false) String comment
     ) {
+        ResponseEntity<FetchFeedbackSubmissionDTO> rejected = rejectUnlessAdmin("update");
+        if (rejected != null) return rejected;
         try {
             FetchFeedbackSubmissionDTO updatedFeedback = service.updateFeedbackStatus(id, status, comment);
             return new ResponseEntity<>(updatedFeedback, HttpStatus.OK);
@@ -127,11 +174,13 @@ public class FeedbackSubmissionController {
 
     /**
      * Endpoint for retrieving all feedback submissions.
-     * This endpoint should be protected somehow since it's not meant to be publicly accessible.
+     * Admin only: includes every user's email.
      * @return A list of all feedback submissions if successful, otherwise an error response.
      */
     @GetMapping
     public ResponseEntity<List<FetchFeedbackSubmissionDTO>> getAllFeedbacks() {
+        ResponseEntity<List<FetchFeedbackSubmissionDTO>> rejected = rejectUnlessAdmin("list");
+        if (rejected != null) return rejected;
         try {
             List<FetchFeedbackSubmissionDTO> feedbacks = service.getAllFeedbacks();
             return new ResponseEntity<>(feedbacks, HttpStatus.OK);
@@ -153,6 +202,8 @@ public class FeedbackSubmissionController {
     // full path: /api/v1/feedback/{id}
     @DeleteMapping("/{id}")
     public ResponseEntity<FetchFeedbackSubmissionDTO> deleteFeedback(@PathVariable UUID id) {
+        ResponseEntity<FetchFeedbackSubmissionDTO> rejected = rejectUnlessAdmin("delete");
+        if (rejected != null) return rejected;
         try {
             service.deleteFeedback(id);
             return new ResponseEntity<>(null, HttpStatus.NO_CONTENT);
