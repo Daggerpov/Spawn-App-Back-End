@@ -525,17 +525,26 @@ class ActivityControllerTests {
     }
 
     @Test
-    void getFullActivityById_ShouldReturnEmptyList_WhenActivityNotFound() throws Exception {
+    void getFullActivityById_ShouldReturnNotFound_WhenActivityDeleted() throws Exception {
         when(activityService.getFullActivityById(activityId, userId))
                 .thenThrow(new BaseNotFoundException(EntityType.Activity, activityId));
 
         mockMvc.perform(get("/api/v1/activities/{id}", activityId)
                 .param("requestingUserId", userId.toString()))
-                .andExpect(status().isOk())
-                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.length()").value(0));
+                .andExpect(status().isNotFound());
 
         verify(activityService, times(1)).getFullActivityById(activityId, userId);
+    }
+
+    @Test
+    void getFullActivityById_ShouldReturnNotFound_WhenActivityDeletedAndAutoJoin() throws Exception {
+        when(activityService.autoJoinUserToActivity(activityId, userId))
+                .thenThrow(new BaseNotFoundException(EntityType.Activity, activityId));
+
+        mockMvc.perform(get("/api/v1/activities/{id}", activityId)
+                .param("requestingUserId", userId.toString())
+                .param("autoJoin", "true"))
+                .andExpect(status().isNotFound());
     }
 
     // MARK: - GET Chat Messages Tests
