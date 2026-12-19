@@ -902,7 +902,7 @@ public class ActivityServiceTests {
         UUID requestingUserId = UUID.randomUUID();
 
         UserDTO creator = new UserDTO(ActivityDTO.getCreatorUserId(), List.of(), "testuser", "pic.jpg", "Test User", "bio", "test@email.com");
-        when(userService.getUserById(ActivityDTO.getCreatorUserId())).thenReturn(creator);
+        when(userService.getUserByIdIncludingHidden(ActivityDTO.getCreatorUserId())).thenReturn(creator);
 
         when(activityUserRepository.findByActivity_IdAndStatus(ActivityId, ParticipationStatus.participating)).thenReturn(List.of());
         when(activityUserRepository.findByActivity_IdAndStatus(ActivityId, ParticipationStatus.invited)).thenReturn(List.of());
@@ -915,6 +915,54 @@ public class ActivityServiceTests {
         assertNotNull(result);
         assertEquals(ActivityId, result.getId());
         assertEquals("Test Activity", result.getTitle());
+    }
+
+    /**
+     * The reviewer/admin account is hidden by getUserById (NotFound), but the activities it creates must
+     * still display for invitees tapping the invite and for the account itself.
+     */
+    @Test
+    void getFullActivityByActivity_ShouldReturnActivity_WhenCreatorIsHiddenAdminAccount() {
+        UUID ActivityId = UUID.randomUUID();
+        ActivityDTO ActivityDTO = dummyActivityDTO(ActivityId, "Reviewer Activity");
+        UUID adminId = ActivityDTO.getCreatorUserId();
+        UUID inviteeId = UUID.randomUUID();
+
+        UserDTO admin = new UserDTO(adminId, List.of(), "admin", "pic.jpg", "Admin User", "bio", "admin@getspawn.com");
+        when(userService.getUserById(adminId)).thenThrow(new BaseNotFoundException(EntityType.User, adminId));
+        when(userService.getUserByIdIncludingHidden(adminId)).thenReturn(admin);
+        when(activityUserRepository.findByActivity_IdAndStatus(ActivityId, ParticipationStatus.participating)).thenReturn(List.of());
+        when(activityUserRepository.findByActivity_IdAndStatus(ActivityId, ParticipationStatus.invited)).thenReturn(List.of());
+        when(chatQueryService.getFullChatMessagesByActivityId(ActivityId)).thenReturn(List.of());
+
+        FullFeedActivityDTO forInvitee = ActivityService.getFullActivityByActivity(ActivityDTO, inviteeId, new HashSet<>());
+        assertNotNull(forInvitee);
+        assertEquals(ActivityId, forInvitee.getId());
+        assertEquals(adminId, forInvitee.getCreatorUser().getId());
+        assertFalse(forInvitee.isSelfOwned());
+
+        FullFeedActivityDTO forAdmin = ActivityService.getFullActivityByActivity(ActivityDTO, adminId, new HashSet<>());
+        assertNotNull(forAdmin);
+        assertEquals(adminId, forAdmin.getCreatorUser().getId());
+        assertTrue(forAdmin.isSelfOwned());
+    }
+
+    @Test
+    void getParticipatingUsersByActivityId_ShouldIncludeHiddenAdminAccount() {
+        UUID ActivityId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        User adminUser = new User();
+        adminUser.setId(adminId);
+        ActivityUser participation = new ActivityUser();
+        participation.setUser(adminUser);
+        when(activityUserRepository.findByActivity_IdAndStatus(ActivityId, ParticipationStatus.participating)).thenReturn(List.of(participation));
+        UserDTO admin = new UserDTO(adminId, List.of(), "admin", "pic.jpg", "Admin User", "bio", "admin@getspawn.com");
+        when(userService.getUserByIdIncludingHidden(adminId)).thenReturn(admin);
+
+        List<UserDTO> result = ActivityService.getParticipatingUsersByActivityId(ActivityId);
+
+        assertEquals(1, result.size());
+        assertEquals(adminId, result.get(0).getId());
     }
 
     @Test
@@ -941,7 +989,7 @@ public class ActivityServiceTests {
         );
         UUID requestingUserId = UUID.randomUUID();
 
-        when(userService.getUserById(ActivityDTO.getCreatorUserId())).thenThrow(new BaseNotFoundException(EntityType.User, ActivityDTO.getCreatorUserId()));
+        when(userService.getUserByIdIncludingHidden(ActivityDTO.getCreatorUserId())).thenThrow(new BaseNotFoundException(EntityType.User, ActivityDTO.getCreatorUserId()));
 
         FullFeedActivityDTO result = ActivityService.getFullActivityByActivity(ActivityDTO, requestingUserId, new HashSet<>());
 

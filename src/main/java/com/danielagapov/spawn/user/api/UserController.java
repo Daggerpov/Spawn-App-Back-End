@@ -163,7 +163,11 @@ public class UserController {
         }
         try {
             BaseUserDTO user;
-            if (requestingUserId != null) {
+            UUID callerId = authenticatedUserProvider.getCurrentUserId().orElse(null);
+            if (id.equals(callerId)) {
+                // The reviewer/admin account is hidden from everyone else, but must still be able to load its own profile
+                user = userService.getBaseUserByIdIncludingHidden(id);
+            } else if (requestingUserId != null) {
                 // Include relationship status when requestingUserId is provided
                 user = userService.getBaseUserByIdWithRelationship(id, requestingUserId);
             } else {

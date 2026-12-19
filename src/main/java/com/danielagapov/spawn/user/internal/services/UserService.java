@@ -157,6 +157,30 @@ public class UserService implements IUserService {
     }
 
     @Override
+    public UserDTO getUserByIdIncludingHidden(UUID id) {
+        try {
+            User user = repository.findById(id)
+                    .orElseThrow(() -> new BaseNotFoundException(EntityType.User, id));
+            return UserMapper.toDTO(user, getFriendUserIdsByUserId(id));
+        } catch (Exception e) {
+            logger.error("Error getting user (including hidden): " + LoggingUtils.formatUserIdInfo(id) + ": " + e.getMessage());
+            throw e;
+        }
+    }
+
+    @Override
+    public BaseUserDTO getBaseUserByIdIncludingHidden(UUID id) {
+        try {
+            User user = repository.findById(id)
+                    .orElseThrow(() -> new BaseNotFoundException(EntityType.User, id));
+            return UserMapper.toDTO(user);
+        } catch (Exception e) {
+            logger.error("Error getting base user (including hidden): " + LoggingUtils.formatUserIdInfo(id) + ": " + e.getMessage());
+            throw e;
+        }
+    }
+
+    @Override
     public List<UUID> getFriendUserIdsByUserId(UUID id) {
         return friendshipQueryService.getFriendUserIdsByUserId(id);
     }
