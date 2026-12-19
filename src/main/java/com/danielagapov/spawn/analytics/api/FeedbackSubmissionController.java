@@ -78,6 +78,8 @@ public class FeedbackSubmissionController {
     @PostMapping
     public ResponseEntity<FetchFeedbackSubmissionDTO> submitFeedback(@RequestBody CreateFeedbackSubmissionDTO dto) {
         try {
+            // Feedback is always filed as the signed-in caller, whatever fromUserId the body claims
+            authenticatedUserProvider.getCurrentUserId().ifPresent(dto::setFromUserId);
             FetchFeedbackSubmissionDTO submittedFeedback = service.submitFeedback(dto);
             return new ResponseEntity<>(submittedFeedback, HttpStatus.CREATED);
         } catch (BaseSaveException e) {

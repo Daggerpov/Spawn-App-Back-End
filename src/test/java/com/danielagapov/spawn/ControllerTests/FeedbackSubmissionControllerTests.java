@@ -200,4 +200,22 @@ class FeedbackSubmissionControllerTests {
 
         verifyNoInteractions(service);
     }
+
+    @Test
+    void submitFeedback_IsFiledAsTheSignedInCaller_NotTheBodysUserId() throws Exception {
+        UUID callerId = UUID.randomUUID();
+        UUID someoneElse = UUID.randomUUID();
+        when(authenticatedUserProvider.getCurrentUserId()).thenReturn(Optional.of(callerId));
+        com.danielagapov.spawn.analytics.api.dto.CreateFeedbackSubmissionDTO dto = new com.danielagapov.spawn.analytics.api.dto.CreateFeedbackSubmissionDTO();
+        dto.setFromUserId(someoneElse);
+        dto.setMessage("hi");
+        org.mockito.ArgumentCaptor<com.danielagapov.spawn.analytics.api.dto.CreateFeedbackSubmissionDTO> sent =
+                org.mockito.ArgumentCaptor.forClass(com.danielagapov.spawn.analytics.api.dto.CreateFeedbackSubmissionDTO.class);
+        when(service.submitFeedback(sent.capture())).thenReturn(null);
+
+        new FeedbackSubmissionController(service, logger, new AdminAccessChecker(ADMIN_USERNAME), authenticatedUserProvider)
+                .submitFeedback(dto);
+
+        org.junit.jupiter.api.Assertions.assertEquals(callerId, sent.getValue().getFromUserId());
+    }
 }
